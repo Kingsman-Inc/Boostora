@@ -1,4 +1,10 @@
 {
+  "0.2.2": {
+    "en": [
+      "Slimmer one-line overlay, with the clean hotkey on the same line.",
+      "Overlay now shows how many cores the game and the background apps use."
+    ]
+  },
   "0.2.1": {
     "en": [
       "Clean hotkey: choose your own combination in Settings. Any supported key works, even a single key.",
