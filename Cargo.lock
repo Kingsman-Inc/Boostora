@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "boostora-ai"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "boostora-common",
  "chrono",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "boostora-common"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "serde",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "boostora-daemon"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "boostora-common",
  "chrono",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "boostora-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "boostora-ai",
  "boostora-common",
