@@ -36,11 +36,11 @@ static OVERLAY_POS: AtomicU8 = AtomicU8::new(0);
 
 /// Window size = card (260 wide) + 6 px transparent padding on each side.
 const OVERLAY_PAD: f64 = 6.0;
-const OVERLAY_W: f64 = 278.0;
+const OVERLAY_W: f64 = 560.0;
 /// Window height leaves room for the "Drag to move / Done" bar shown in move mode.
 const OVERLAY_H: f64 = 70.0;
 /// Height of the card in normal mode (used to align it to bottom corners).
-const OVERLAY_CARD_H: f64 = 54.0;
+const OVERLAY_CARD_H: f64 = 36.0;
 const OVERLAY_MARGIN: f64 = 16.0;
 
 #[tauri::command]

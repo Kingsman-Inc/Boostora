@@ -14,6 +14,10 @@ async function tick() {
     $("ov-title").textContent = s.game_name;
     $("ov-cores").textContent = s.effective_cores == null ? "--" : s.effective_cores.toFixed(1);
     $("ov-bg").textContent = String(s.isolated_background_count);
+    const pop = (m) => { let n = 0n; try { n = BigInt(m); } catch {} let c = 0; while (n) { c += Number(n & 1n); n >>= 1n; } return c; };
+    const g = pop(s.game_affinity_mask), bg = pop(s.background_affinity_mask);
+    $("ov-gcores").textContent = g ? String(g) : "--";
+    $("ov-bcores").textContent = bg ? String(bg) : "--";
     const tel = await invoke("get_system_telemetry");
     $("ov-ram").textContent = `${tel.ram_load_percent}%`;
   } catch { /* o daemon pode estar a reiniciar */ }
