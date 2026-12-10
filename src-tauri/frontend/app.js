@@ -686,11 +686,19 @@ const autoEl = document.getElementById("set-autodetect");
 
 function setupUpdates() {
   const $ = (id) => document.getElementById(id);
-  const autoEl = $("set-upd-auto"), chEl = $("set-upd-channel");
+  const autoEl = $("set-upd-auto"), betaEl = $("set-upd-beta"), comEl = $("set-upd-community");
   autoEl.checked = localStorage.getItem("cp_upd_auto") !== "0";
-  chEl.value = localStorage.getItem("cp_upd_channel") || "stable";
+  betaEl.checked = localStorage.getItem("cp_upd_beta") === "1";
+  comEl.checked = localStorage.getItem("cp_upd_community") === "1";
+  const chans = () => ({ beta: betaEl.checked, community: comEl.checked });
   autoEl.addEventListener("change", () => localStorage.setItem("cp_upd_auto", autoEl.checked ? "1" : "0"));
-  chEl.addEventListener("change", () => { localStorage.setItem("cp_upd_channel", chEl.value); checkUpdate(true); });
+  betaEl.addEventListener("change", () => { localStorage.setItem("cp_upd_beta", betaEl.checked ? "1" : "0"); checkUpdate(true); });
+  comEl.addEventListener("change", () => {
+    if (comEl.checked && !confirm(t("Community builds are made by volunteers and are not reviewed by the Boostora team. Only turn this on if you trust their authors. Continue?"))) { comEl.checked = false; return; }
+    localStorage.setItem("cp_upd_community", comEl.checked ? "1" : "0");
+    checkUpdate(true);
+  });
+  const chanLabel = (c) => (c === "beta" ? t("beta") : c === "community" ? t("community") : "");
 
   const status = (cls, text) => { const el = $("upd-status"); el.className = `upd-status ${cls}`; el.textContent = text; };
   const fmtMB = (n) => (n / 1048576).toFixed(1);
@@ -701,7 +709,7 @@ function setupUpdates() {
     $("btn-upd-check").disabled = true;
     status("", t("Checking…"));
     try {
-      info = await invoke("update_check", { channel: chEl.value });
+      info = await invoke("update_check", chans());
       localStorage.setItem("cp_upd_last", String(Date.now()));
       $("upd-current").textContent = `v${info.current}`;
       $("upd-latest").textContent = info.status === "no_feed" ? "—" : `v${info.latest}`;
@@ -710,7 +718,7 @@ function setupUpdates() {
       notes.textContent = info.notes || "";
       $("btn-upd-install").hidden = info.status !== "available";
       document.querySelector('.tb-item[data-tab="settings"]').classList.toggle("has-update", info.status === "available");
-      if (info.status === "available") status("new", t("Update available: v{0}", info.latest));
+      if (info.status === "available") status("new", t("Update available: v{0}", info.latest) + (info.channel !== "stable" ? ` (${chanLabel(info.channel)})` : ""));
       else if (info.status === "no_feed") status("", t("No release published yet"));
       else status("ok", t("You are up to date"));
       if (info.status === "available" && !manual) showToast(t("Boostora v{0} is available (Settings)", info.latest));
@@ -730,7 +738,7 @@ function setupUpdates() {
     $("btn-upd-install").disabled = true; $("btn-upd-check").disabled = true;
     const prog = $("upd-progress"); prog.hidden = false;
     status("new", t("Downloading…"));
-    try { await invoke("update_install", { channel: chEl.value }); }
+    try { await invoke("update_install", chans()); }
     catch (e) {
       busy = false; prog.hidden = true;
       $("btn-upd-install").disabled = false; $("btn-upd-check").disabled = false;

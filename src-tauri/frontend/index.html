@@ -534,12 +534,13 @@
                   <div><strong>Check automatically</strong><span>Looks for updates on start and every 6 hours</span></div>
                   <span class="pill-switch"><input type="checkbox" id="set-upd-auto" checked /><i></i></span>
                 </label>
-                <label class="field">
-                  <span>Update channel. Beta gets new features earlier and may be less stable.</span>
-                  <select id="set-upd-channel" class="input" aria-label="Update channel">
-                    <option value="stable">Stable</option>
-                    <option value="beta">Beta</option>
-                  </select>
+                <label class="toggle-tile">
+                  <div><strong>Beta updates</strong><span>Get new features earlier. May be less stable.</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-upd-beta" /><i></i></span>
+                </label>
+                <label class="toggle-tile">
+                  <div><strong>Community updates</strong><span>Builds made by volunteers. Not reviewed by the Boostora team.</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-upd-community" /><i></i></span>
                 </label>
               </div>
               <p class="note" id="upd-last">Updates are checked against the CodeNext server and verified (SHA-256) before installing.</p>
