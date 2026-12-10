@@ -7,16 +7,18 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// Atalhos globais possíveis para limpar a RAM a meio do jogo (não tocam no processo do jogo).
-/// (rótulo, modificadores MOD_ALT=1 MOD_CONTROL=2 MOD_SHIFT=4, tecla virtual)
-pub const HOTKEYS: [(&str, u32, u32); 4] = [
-    ("Ctrl+Alt+Shift+F9", 1 | 2 | 4, 0x78),
-    ("Ctrl+Alt+F10", 1 | 2, 0x79),
-    ("Ctrl+Alt+Shift+C", 1 | 2 | 4, 0x43),
-    ("Ctrl+Alt+End", 1 | 2, 0x23),
-];
+/// Global hotkey that cleans RAM in the middle of a game (never touches the game process).
+/// A hotkey is packed as `modifiers << 16 | virtual key`; modifiers: Alt=1, Ctrl=2, Shift=4, Win=8.
+pub const fn pack(mods: u32, vk: u32) -> u32 {
+    (mods << 16) | vk
+}
 
-static HOTKEY_IDX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub const DEFAULT_HOTKEY: u32 = pack(1 | 2 | 4, 0x78); // Ctrl+Alt+Shift+F9
+
+/// Old versions saved an index into this list instead of the packed code.
+const LEGACY: [u32; 4] = [pack(1 | 2 | 4, 0x78), pack(1 | 2, 0x79), pack(1 | 2 | 4, 0x43), pack(1 | 2, 0x23)];
+
+static HOTKEY_CODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(DEFAULT_HOTKEY);
 static HOTKEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HOTKEY_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -24,16 +26,62 @@ fn hotkey_file() -> std::path::PathBuf {
     crate::resolve_base_dir().join("hotkey.json")
 }
 
-pub fn hotkey_index() -> usize {
-    HOTKEY_IDX.load(std::sync::atomic::Ordering::Relaxed)
+pub fn hotkey_code() -> u32 {
+    HOTKEY_CODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn vk_name(vk: u32) -> Option<String> {
+    Some(match vk {
+        0x30..=0x39 | 0x41..=0x5A => (vk as u8 as char).to_string(),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        0x60..=0x69 => format!("Num{}", vk - 0x60),
+        0x20 => "Space".into(),
+        0x21 => "PageUp".into(),
+        0x22 => "PageDown".into(),
+        0x23 => "End".into(),
+        0x24 => "Home".into(),
+        0x25 => "Left".into(),
+        0x26 => "Up".into(),
+        0x27 => "Right".into(),
+        0x28 => "Down".into(),
+        0x2D => "Insert".into(),
+        0x2E => "Delete".into(),
+        0xC0 => "`".into(),
+        0xBD => "-".into(),
+        0xBB => "=".into(),
+        _ => return None,
+    })
+}
+
+pub fn hotkey_label_of(code: u32) -> String {
+    let (m, vk) = (code >> 16, code & 0xFFFF);
+    let mut parts: Vec<String> = Vec::new();
+    if m & 2 != 0 { parts.push("Ctrl".into()); }
+    if m & 1 != 0 { parts.push("Alt".into()); }
+    if m & 4 != 0 { parts.push("Shift".into()); }
+    if m & 8 != 0 { parts.push("Win".into()); }
+    parts.push(vk_name(vk).unwrap_or_else(|| format!("0x{vk:X}")));
+    parts.join("+")
 }
 
 pub fn hotkey_label() -> String {
-    HOTKEYS[hotkey_index().min(HOTKEYS.len() - 1)].0.to_string()
+    hotkey_label_of(hotkey_code())
 }
 
-pub fn hotkey_options() -> Vec<&'static str> {
-    HOTKEYS.iter().map(|h| h.0).collect()
+/// A hotkey must not hijack everyday shortcuts: at least two modifiers, or one modifier plus an F key.
+pub fn validate_hotkey(mods: u32, vk: u32) -> Result<(), String> {
+    if mods & !0xF != 0 || vk_name(vk).is_none() {
+        return Err("unsupported key".into());
+    }
+    let n = (mods & 0xF).count_ones();
+    let is_f = (0x70..=0x87).contains(&vk);
+    if n == 0 || (n == 1 && !is_f) {
+        return Err("use at least two modifier keys (Ctrl, Alt, Shift) or one plus an F key".into());
+    }
+    if mods == 1 && vk == 0x73 {
+        return Err("Alt+F4 closes windows".into());
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -118,8 +166,8 @@ pub fn run_cleanup(app: &AppHandle) -> String {
     msg
 }
 
-/// Regista o atalho global (RegisterHotKey, sem hooks nem injeção) numa thread própria.
-/// Trocar de atalho envia uma mensagem à thread, que desregista o antigo e regista o novo.
+/// Registers the global hotkey (RegisterHotKey: no hooks, no injection) on its own thread.
+/// Changing it posts a message to that thread, which unregisters the old one and registers the new one.
 #[cfg(windows)]
 pub fn spawn_hotkey(app: AppHandle) {
     use std::sync::atomic::Ordering::Relaxed;
@@ -130,15 +178,15 @@ pub fn spawn_hotkey(app: AppHandle) {
     use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_APP, WM_HOTKEY};
     let saved = std::fs::read_to_string(hotkey_file())
         .ok()
-        .and_then(|t| t.trim().parse::<usize>().ok())
-        .filter(|i| *i < HOTKEYS.len())
-        .unwrap_or(0);
-    HOTKEY_IDX.store(saved, Relaxed);
+        .and_then(|t| t.trim().parse::<u32>().ok())
+        .map(|n| if (n as usize) < LEGACY.len() { LEGACY[n as usize] } else { n })
+        .filter(|c| validate_hotkey(c >> 16, c & 0xFFFF).is_ok())
+        .unwrap_or(DEFAULT_HOTKEY);
+    HOTKEY_CODE.store(saved, Relaxed);
     std::thread::spawn(move || unsafe {
         HOTKEY_THREAD.store(GetCurrentThreadId(), Relaxed);
-        let register = |idx: usize| {
-            let (_, m, vk) = HOTKEYS[idx];
-            RegisterHotKey(None, 1, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, vk).is_ok()
+        let register = |code: u32| {
+            RegisterHotKey(None, 1, HOT_KEY_MODIFIERS(code >> 16) | MOD_NOREPEAT, code & 0xFFFF).is_ok()
         };
         HOTKEY_OK.store(register(saved), Relaxed);
         let mut msg = MSG::default();
@@ -149,12 +197,12 @@ pub fn spawn_hotkey(app: AppHandle) {
                     run_cleanup(&a);
                 });
             } else if msg.message == WM_APP {
-                let idx = msg.wParam.0.min(HOTKEYS.len() - 1);
+                let code = msg.wParam.0 as u32;
                 let _ = UnregisterHotKey(None, 1);
-                let ok = register(idx);
+                let ok = register(code);
                 if !ok {
-                    // Atalho ocupado por outra app: volta ao anterior.
-                    let _ = register(hotkey_index());
+                    // Used by another app: go back to the previous one.
+                    let _ = register(hotkey_code());
                 }
                 HOTKEY_OK.store(ok, Relaxed);
             }
@@ -162,37 +210,31 @@ pub fn spawn_hotkey(app: AppHandle) {
     });
 }
 
-/// Troca o atalho. Devolve erro se outra aplicação já o usa.
+/// Changes the hotkey. Errors if the combination is not allowed or another app already uses it.
 #[cfg(windows)]
-pub fn set_hotkey(index: usize) -> Result<String, String> {
+pub fn set_hotkey(mods: u32, vk: u32) -> Result<String, String> {
     use std::sync::atomic::Ordering::Relaxed;
     use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP};
-    if index >= HOTKEYS.len() {
-        return Err("invalid hotkey".into());
-    }
+    validate_hotkey(mods, vk)?;
+    let code = pack(mods, vk);
     let tid = HOTKEY_THREAD.load(Relaxed);
     if tid == 0 {
         return Err("hotkey service is not running".into());
     }
     HOTKEY_OK.store(false, Relaxed);
     unsafe {
-        PostThreadMessageW(tid, WM_APP, windows::Win32::Foundation::WPARAM(index), windows::Win32::Foundation::LPARAM(0))
+        PostThreadMessageW(tid, WM_APP, windows::Win32::Foundation::WPARAM(code as usize), windows::Win32::Foundation::LPARAM(0))
             .map_err(|e| e.to_string())?;
     }
     for _ in 0..30 {
         std::thread::sleep(std::time::Duration::from_millis(50));
         if HOTKEY_OK.load(Relaxed) {
-            HOTKEY_IDX.store(index, Relaxed);
-            let _ = std::fs::write(hotkey_file(), index.to_string());
-            return Ok(HOTKEYS[index].0.to_string());
+            HOTKEY_CODE.store(code, Relaxed);
+            let _ = std::fs::write(hotkey_file(), code.to_string());
+            return Ok(hotkey_label_of(code));
         }
     }
-    Err(format!("{} is already used by another app", HOTKEYS[index].0))
-}
-
-#[cfg(not(windows))]
-pub fn set_hotkey(_index: usize) -> Result<String, String> {
-    Err("unsupported".into())
+    Err(format!("{} is already used by another app", hotkey_label_of(code)))
 }
 
 #[cfg(not(windows))]
@@ -245,4 +287,36 @@ pub fn set_autostart(_enabled: bool) -> Result<(), String> {
 #[cfg(not(windows))]
 pub fn autostart_enabled() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels() {
+        assert_eq!(hotkey_label_of(DEFAULT_HOTKEY), "Ctrl+Alt+Shift+F9");
+        assert_eq!(hotkey_label_of(pack(2 | 1, 0x23)), "Ctrl+Alt+End");
+        assert_eq!(hotkey_label_of(pack(2 | 4, 0x4B)), "Ctrl+Shift+K");
+        assert_eq!(hotkey_label_of(pack(8 | 2, 0x31)), "Ctrl+Win+1");
+    }
+
+    #[test]
+    fn validation_keeps_everyday_shortcuts_safe() {
+        assert!(validate_hotkey(2 | 1, 0x4B).is_ok()); // Ctrl+Alt+K
+        assert!(validate_hotkey(2, 0x7A).is_ok()); // Ctrl+F11
+        assert!(validate_hotkey(2, 0x43).is_err()); // Ctrl+C
+        assert!(validate_hotkey(0, 0x7A).is_err()); // F11 alone
+        assert!(validate_hotkey(0, 0x41).is_err()); // A alone
+        assert!(validate_hotkey(1, 0x73).is_err()); // Alt+F4
+        assert!(validate_hotkey(2 | 1, 0xFF).is_err()); // unknown key
+        assert!(validate_hotkey(0x20, 0x41).is_err()); // bogus modifier bits
+    }
+
+    #[test]
+    fn legacy_presets_are_valid() {
+        for c in LEGACY {
+            assert!(validate_hotkey(c >> 16, c & 0xFFFF).is_ok());
+        }
+    }
 }

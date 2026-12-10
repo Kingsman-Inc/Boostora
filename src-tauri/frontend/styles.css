@@ -436,3 +436,6 @@ body.dragging::after { content: "Larga o .exe do jogo aqui"; position: fixed; in
 @keyframes sp-up { to { opacity: 1; transform: none; } }
 @keyframes sp-load { to { width: 100%; } }
 :root.reduce-motion .splash { display: none; }
+
+.hk-btn { min-width: 170px; font-variant-numeric: tabular-nums; }
+.hk-btn.listening { border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); color: var(--accent); }

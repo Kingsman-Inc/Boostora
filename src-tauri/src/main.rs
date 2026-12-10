@@ -429,6 +429,12 @@ fn splash_should_play() -> bool {
 }
 
 #[tauri::command]
+async fn reset_hotkey(app: tauri::AppHandle) -> Result<String, String> {
+    let d = background::DEFAULT_HOTKEY;
+    set_hotkey(app, d >> 16, d & 0xFFFF).await
+}
+
+#[tauri::command]
 fn set_close_to_tray(enabled: bool) {
     CLOSE_TO_TRAY.store(enabled, Ordering::Relaxed);
 }
@@ -453,12 +459,12 @@ fn get_autostart() -> bool {
 
 #[tauri::command]
 fn get_hotkey() -> serde_json::Value {
-    serde_json::json!({ "label": background::hotkey_label(), "index": background::hotkey_index(), "options": background::hotkey_options() })
+    serde_json::json!({ "label": background::hotkey_label(), "default": background::hotkey_label_of(background::DEFAULT_HOTKEY) })
 }
 
 #[tauri::command]
-async fn set_hotkey(app: tauri::AppHandle, index: usize) -> Result<String, String> {
-    let label = tauri::async_runtime::spawn_blocking(move || background::set_hotkey(index))
+async fn set_hotkey(app: tauri::AppHandle, mods: u32, vk: u32) -> Result<String, String> {
+    let label = tauri::async_runtime::spawn_blocking(move || background::set_hotkey(mods, vk))
         .await
         .map_err(|e| e.to_string())??;
     let _ = app.emit("hotkey-changed", label.clone());
@@ -803,6 +809,7 @@ fn main() {
             updater::update_install,
             get_hotkey,
             set_hotkey,
+            reset_hotkey,
             clean_now,
             set_overlay_enabled,
             set_overlay_position,

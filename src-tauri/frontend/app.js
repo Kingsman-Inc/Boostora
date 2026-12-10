@@ -621,15 +621,41 @@ invoke("get_autostart").then((v) => { autoStartEl.checked = !!v; }).catch(() => 
 autoStartEl.addEventListener("change", async () => {
   try { await invoke("set_autostart", { enabled: autoStartEl.checked }); } catch (e) { autoStartEl.checked = !autoStartEl.checked; showToast(`${e}`); }
 });
-const hkSel = document.getElementById("set-hotkey");
-invoke("get_hotkey").then((h) => {
-  hkSel.innerHTML = h.options.map((o, i) => `<option value="${i}">${o}</option>`).join("");
-  hkSel.value = String(h.index);
-}).catch(() => {});
-hkSel.addEventListener("change", async () => {
-  const prev = hkSel.dataset.prev;
-  try { showToast(t("Hotkey set: {0}", await invoke("set_hotkey", { index: Number(hkSel.value) }))); }
-  catch (e) { showToast(`${e}`); invoke("get_hotkey").then((h) => { hkSel.value = String(h.index); }); }
+// Custom clean hotkey: click the button, press the combination (Esc cancels).
+const hkBtn = document.getElementById("set-hotkey");
+let hkListening = false;
+const showHotkey = (label) => { hkBtn.textContent = label; hkBtn.classList.remove("listening"); hkListening = false; };
+invoke("get_hotkey").then((h) => showHotkey(h.label)).catch(() => {});
+window.__TAURI__.event.listen("hotkey-changed", (e) => showHotkey(String(e.payload)));
+const vkOf = (c) => {
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(c))) return m[1].charCodeAt(0);
+  if ((m = /^Digit(\d)$/.exec(c))) return 0x30 + Number(m[1]);
+  if ((m = /^Numpad(\d)$/.exec(c))) return 0x60 + Number(m[1]);
+  if ((m = /^F(\d{1,2})$/.exec(c)) && Number(m[1]) >= 1 && Number(m[1]) <= 24) return 0x6F + Number(m[1]);
+  return { Space: 0x20, PageUp: 0x21, PageDown: 0x22, End: 0x23, Home: 0x24, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, Insert: 0x2D, Delete: 0x2E, Backquote: 0xC0, Minus: 0xBD, Equal: 0xBB }[c] || 0;
+};
+const stopListening = () => invoke("get_hotkey").then((h) => showHotkey(h.label));
+hkBtn.addEventListener("click", () => {
+  hkListening = true;
+  hkBtn.classList.add("listening");
+  hkBtn.textContent = t("Press the new keys… (Esc to cancel)");
+  hkBtn.focus();
+});
+hkBtn.addEventListener("blur", () => { if (hkListening) stopListening(); });
+hkBtn.addEventListener("keydown", async (e) => {
+  if (!hkListening) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.code === "Escape") { stopListening(); return; }
+  if (/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(e.code)) return; // wait for the real key
+  const vk = vkOf(e.code);
+  const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  if (!vk) { showToast(t("That key can not be used.")); return; }
+  try { showToast(t("Hotkey set: {0}", await invoke("set_hotkey", { mods, vk }))); }
+  catch (err) { showToast(String(err)); stopListening(); }
+});
+document.getElementById("btn-hotkey-reset").addEventListener("click", async () => {
+  try { showToast(t("Hotkey set: {0}", await invoke("reset_hotkey"))); } catch (err) { showToast(String(err)); }
 });
 document.getElementById("btn-clean-now").addEventListener("click", async () => {
   try { showToast(await invoke("clean_now")); } catch (e) { showToast(`${e}`); }
