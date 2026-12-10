@@ -651,7 +651,10 @@ hkBtn.addEventListener("keydown", async (e) => {
   const vk = vkOf(e.code);
   const mods = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
   if (!vk) { showToast(t("That key can not be used.")); return; }
-  try { showToast(t("Hotkey set: {0}", await invoke("set_hotkey", { mods, vk }))); }
+  try {
+    const label = await invoke("set_hotkey", { mods, vk });
+    showToast(mods ? t("Hotkey set: {0}", label) : t("Hotkey set: {0}. This key will not work in other apps while Boostora runs.", label));
+  }
   catch (err) { showToast(String(err)); stopListening(); }
 });
 document.getElementById("btn-hotkey-reset").addEventListener("click", async () => {

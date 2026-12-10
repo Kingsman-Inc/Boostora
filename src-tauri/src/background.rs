@@ -68,15 +68,10 @@ pub fn hotkey_label() -> String {
     hotkey_label_of(hotkey_code())
 }
 
-/// A hotkey must not hijack everyday shortcuts: at least two modifiers, or one modifier plus an F key.
+/// Any supported key works, with or without modifiers (the user's choice); only Alt+F4 is refused.
 pub fn validate_hotkey(mods: u32, vk: u32) -> Result<(), String> {
     if mods & !0xF != 0 || vk_name(vk).is_none() {
         return Err("unsupported key".into());
-    }
-    let n = (mods & 0xF).count_ones();
-    let is_f = (0x70..=0x87).contains(&vk);
-    if n == 0 || (n == 1 && !is_f) {
-        return Err("use at least two modifier keys (Ctrl, Alt, Shift) or one plus an F key".into());
     }
     if mods == 1 && vk == 0x73 {
         return Err("Alt+F4 closes windows".into());
@@ -302,12 +297,12 @@ mod tests {
     }
 
     #[test]
-    fn validation_keeps_everyday_shortcuts_safe() {
+    fn validation_allows_one_key_or_more() {
         assert!(validate_hotkey(2 | 1, 0x4B).is_ok()); // Ctrl+Alt+K
-        assert!(validate_hotkey(2, 0x7A).is_ok()); // Ctrl+F11
-        assert!(validate_hotkey(2, 0x43).is_err()); // Ctrl+C
-        assert!(validate_hotkey(0, 0x7A).is_err()); // F11 alone
-        assert!(validate_hotkey(0, 0x41).is_err()); // A alone
+        assert!(validate_hotkey(0, 0x7A).is_ok()); // F11 alone
+        assert!(validate_hotkey(0, 0x41).is_ok()); // A alone
+        assert!(validate_hotkey(2, 0x43).is_ok()); // Ctrl+C
+        assert_eq!(hotkey_label_of(pack(0, 0x7A)), "F11");
         assert!(validate_hotkey(1, 0x73).is_err()); // Alt+F4
         assert!(validate_hotkey(2 | 1, 0xFF).is_err()); // unknown key
         assert!(validate_hotkey(0x20, 0x41).is_err()); // bogus modifier bits

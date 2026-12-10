@@ -218,6 +218,7 @@ export const PT = {
   "Press the new keys… (Esc to cancel)": "Carregue nas novas teclas… (Esc cancela)",
   "That key can not be used.": "Essa tecla não pode ser usada.",
   "Default": "Predefinido",
+  "Hotkey set: {0}. This key will not work in other apps while Boostora runs.": "Atalho definido: {0}. Esta tecla deixa de funcionar nas outras apps enquanto o Boostora estiver aberto.",
   "Game profiles created: {0}": "Perfis de jogos criados: {0}",
   "Scan installed games": "Procurar jogos instalados",
   "No new games found": "Nenhum jogo novo encontrado",
