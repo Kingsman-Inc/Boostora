@@ -6,6 +6,24 @@ async function invoke(cmd, args) {
   return window.__TAURI__.core.invoke(cmd, args);
 }
 
+// In-app confirmation dialog (replaces the browser confirm()).
+function askConfirm(message, { title = "", ok = t("OK"), danger = false } = {}) {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById("confirm-modal");
+    document.getElementById("cf-title").textContent = title || t("Are you sure?");
+    document.getElementById("cf-msg").textContent = message;
+    const okB = document.getElementById("cf-ok"), noB = document.getElementById("cf-cancel");
+    okB.textContent = ok; noB.textContent = t("Cancel");
+    okB.classList.toggle("danger", danger); okB.classList.toggle("primary", !danger);
+    const done = (v) => { okB.onclick = noB.onclick = dlg.oncancel = null; if (dlg.open) dlg.close(); resolve(v); };
+    okB.onclick = () => done(true);
+    noB.onclick = () => done(false);
+    dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+    dlg.showModal();
+    noB.focus();
+  });
+}
+
 // Tudo o que vem de fora (perfis .toml, processos, logs, Windows) passa por aqui antes de entrar em innerHTML.
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -705,8 +723,8 @@ const autoEl = document.getElementById("set-autodetect");
     document.getElementById("about-dir").textContent = i.dataDir;
   }).catch(() => {});
   document.getElementById("btn-open-data").addEventListener("click", () => invoke("open_data_dir").catch(() => {}));
-  document.getElementById("btn-reset-settings").addEventListener("click", () => {
-    if (!confirm(t("Reset theme, scale, overlay and all interface settings to defaults?"))) return;
+  document.getElementById("btn-reset-settings").addEventListener("click", async () => {
+    if (!(await askConfirm(t("Reset theme, scale, overlay and all interface settings to defaults?"), { ok: t("Reset"), danger: true }))) return;
     Object.keys(localStorage).filter((k) => k.startsWith("cp_")).forEach((k) => localStorage.removeItem(k));
     location.reload();
   });
@@ -722,8 +740,8 @@ function setupUpdates() {
   const chans = () => ({ beta: betaEl.checked, community: comEl.checked });
   autoEl.addEventListener("change", () => localStorage.setItem("cp_upd_auto", autoEl.checked ? "1" : "0"));
   betaEl.addEventListener("change", () => { localStorage.setItem("cp_upd_beta", betaEl.checked ? "1" : "0"); checkUpdate(true); });
-  comEl.addEventListener("change", () => {
-    if (comEl.checked && !confirm(t("Community builds are made by volunteers and are not reviewed by the Boostora team. Only turn this on if you trust their authors. Continue?"))) { comEl.checked = false; return; }
+  comEl.addEventListener("change", async () => {
+    if (comEl.checked && !(await askConfirm(t("Community builds are made by volunteers and are not reviewed by the Boostora team. Only turn this on if you trust their authors. Continue?"), { title: t("Enable community builds?"), ok: t("Enable") }))) { comEl.checked = false; return; }
     localStorage.setItem("cp_upd_community", comEl.checked ? "1" : "0");
     checkUpdate(true);
   });
@@ -1081,7 +1099,7 @@ function wireEvents() {
     if (b.dataset.pull) startPull(b.dataset.pull);
     else if (b.dataset.use) { localStorage.setItem("cp_ai_model", b.dataset.use); renderAiManager(); }
     else if (b.dataset.del) {
-      if (!confirm(t("Remove {0} from this PC?", b.dataset.del))) return;
+      if (!(await askConfirm(t("Remove {0} from this PC?", b.dataset.del), { ok: t("Remove"), danger: true }))) return;
       try { await invoke("ai_delete_model", { model: b.dataset.del }); } catch (err) { showToast(`${err}`); }
       await refreshAi();
     }

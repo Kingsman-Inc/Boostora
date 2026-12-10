@@ -692,6 +692,17 @@
       </div>
     </dialog>
 
+    <dialog class="modal" id="confirm-modal" aria-labelledby="cf-title">
+      <div class="modal-body">
+        <h2 id="cf-title"></h2>
+        <p class="note" id="cf-msg" style="margin-top:8px"></p>
+        <div class="btn-row" style="justify-content:flex-end;margin-top:18px">
+          <button class="btn" id="cf-cancel"></button>
+          <button class="btn primary" id="cf-ok"></button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="app.js"></script>
   </body>
