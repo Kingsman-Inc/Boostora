@@ -1,0 +1,28 @@
+/* In-game overlay window: transparent, click-through, always on top.
+   Visual style copied from the CodeNext Launcher FPS HUD (overlay.rs):
+   bg #111115 @ ~83%, 1.2px border #A5B4FC @ 22%, radius 10, Segoe UI. */
+html, body { margin: 0; background: transparent; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
+.ov { margin: 6px; width: 266px; height: 54px; box-sizing: border-box; border-radius: 10px; background: rgba(17, 17, 21, 0.83); border: 1.2px solid rgba(165, 180, 252, 0.22); color: #f4f4f6; position: relative; }
+.ov-row1 { display: flex; align-items: center; height: 36px; padding: 0 12px; box-sizing: border-box; white-space: nowrap; }
+.ov-big { font-size: 17.5px; font-weight: 700; color: #34d399; min-width: 44px; line-height: 1; }
+.ov-lbl { font-size: 10.5px; color: rgba(148, 148, 166, 0.69); letter-spacing: 0.02em; }
+.ov-lbl-big { margin: 3px 0 0 2px; width: 40px; }
+.ov-sep { width: 1px; height: 20px; background: rgba(255, 255, 255, 0.19); margin: 0 10px 0 4px; flex-shrink: 0; }
+.ov-item { display: flex; align-items: baseline; gap: 5px; width: 78px; }
+.ov-item b { font-size: 12px; font-weight: 700; color: #f4f4f6; font-variant-numeric: tabular-nums; }
+.ov-hint { position: absolute; left: 12px; right: 8px; top: 35px; font-size: 10.5px; color: #a5b4fc; }
+.ov-hint[hidden] { display: none; }
+
+/* Move mode (like the Launcher): taller card, 2px #6366F1 border, hint line. */
+.ov.editing { height: 58px; border: 2px solid #6366f1; cursor: move; }
+.ov.editing .ov-row1 { height: 34px; }
+.ov.editing .ov-hint { top: 33px; }
+
+/* Short confirmation after the clean hotkey. */
+.ov-toast { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: #0f1a16; color: #34d399; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; }
+.ov-toast[hidden] { display: none; }
+
+/* Reminder of the clean hotkey. */
+.ov-key { display: flex; align-items: center; gap: 6px; padding: 0 12px; height: 16px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
+.ov-key kbd { font: 700 10px 'Segoe UI', system-ui, sans-serif; color: #a5b4fc; background: rgba(99, 102, 241, 0.16); border-radius: 4px; padding: 1px 5px; }
+.ov.editing .ov-key { display: none; }

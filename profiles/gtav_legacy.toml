@@ -1,0 +1,59 @@
+[meta]
+id = "gtav_legacy"
+name = "Grand Theft Auto V (Legacy)"
+executable = "GTA5.exe"
+enabled = true
+engine = "RAGE"
+description = "P-Core isolation, HIGH_PRIORITY_CLASS priority and frame-pacing stability for the RAGE engine (avoids micro-stutter and hitching above 144 FPS)."
+author = "Boostora Community"
+
+[cpu]
+enable_core_isolation = true
+reserved_physical_cores = 0
+include_smt_threads = true
+prefer_p_cores = true
+priority = "high"
+
+[system]
+enable_timer_resolution = true
+timer_resolution_ms = 1.0
+high_performance_power_plan = true
+
+[background]
+isolate_background_apps = true
+lower_background_priority = true
+target_processes = [
+    "discord.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "steamwebhelper.exe",
+    "launcher.exe",
+    "socialclubhelper.exe",
+    "spotify.exe",
+]
+
+[config_analysis]
+config_path_hint = "%USERPROFILE%\\Documents\\Rockstar Games\\GTA V\\settings.xml"
+config_format = "xml"
+
+[[config_analysis.tips]]
+key = "GrassQuality"
+recommended_value = "1"
+reason = "Ultra/Very High grass causes sudden FPS drops and CPU/GPU spikes in rural areas in the RAGE engine."
+
+[[config_analysis.tips]]
+key = "ExtendedDistanceScaling"
+recommended_value = "0.000000"
+reason = "Extended Distance Scaling quickly saturates the RAGE geometry streaming thread."
+
+[[config_analysis.tips]]
+key = "HighDetailStreamingWhileFlying"
+recommended_value = "false"
+reason = "Disabling it reduces frametime spikes during fast travel."
+
+[[config_analysis.tips]]
+key = "FrameLimit"
+recommended_value = "144"
+reason = "The RAGE Legacy engine suffers physics stutter above ~165-180 FPS; capping below 160 FPS keeps frame pacing stable."

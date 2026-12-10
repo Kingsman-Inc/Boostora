@@ -1,0 +1,14 @@
+[package]
+name = "boostora-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+chrono.workspace = true
+thiserror.workspace = true

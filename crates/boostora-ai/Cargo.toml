@@ -1,0 +1,22 @@
+[package]
+name = "boostora-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Enable local GGUF inference (e.g. Qwen 2.5 1.5B/3B Q4_K_M) via llama-cpp-2.
+# Requires CMake + C++ toolchain on the build host.
+llm = ["dep:llama-cpp-2"]
+
+[dependencies]
+boostora-common.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+llama-cpp-2 = { version = "0.1", optional = true }
+# Local HTTP to the Ollama server only (no TLS needed for 127.0.0.1).
+ureq = { version = "2", default-features = false, features = ["json"] }

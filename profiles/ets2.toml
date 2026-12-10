@@ -1,0 +1,56 @@
+[meta]
+id = "ets2"
+name = "Euro Truck Simulator 2"
+executable = "eurotrucks2.exe"
+enabled = true
+engine = "Prism3D"
+description = "Maximum performance for Prism3D: uses all P-Cores (with their SMT threads) and moves background apps to the E-Cores. Disables power throttling so Windows does not push the game to E-Cores."
+author = "Boostora Community"
+
+[cpu]
+enable_core_isolation = true
+reserved_physical_cores = 0
+include_smt_threads = true
+prefer_p_cores = true
+priority = "high"
+
+[system]
+enable_timer_resolution = true
+timer_resolution_ms = 1.0
+high_performance_power_plan = true
+
+[background]
+isolate_background_apps = true
+lower_background_priority = false
+target_processes = [
+    "discord.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "obs64.exe",
+]
+
+[config_analysis]
+config_path_hint = "%USERPROFILE%\\Documents\\Euro Truck Simulator 2\\config.cfg"
+config_format = "cfg"
+
+[[config_analysis.tips]]
+key = "uset r_buffer_page_size"
+recommended_value = "30"
+reason = "Raising r_buffer_page_size (from 10 to 30 or 50) reduces stutter when loading textures and heavy mods in the Prism3D engine."
+
+[[config_analysis.tips]]
+key = "uset t_averaging_window_length"
+recommended_value = "120"
+reason = "Setting t_averaging_window_length to twice the monitor refresh rate smooths frame pacing in dense cities."
+
+[[config_analysis.tips]]
+key = "uset g_traffic"
+recommended_value = "1.0"
+reason = "Values above 1.0 increase the traffic AI cost on the main thread exponentially."
+
+[[config_analysis.tips]]
+key = "uset r_ssao"
+recommended_value = "1"
+reason = "SSAO at the maximum level has a high GPU/CPU impact compared with low/medium (1)."

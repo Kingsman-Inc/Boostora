@@ -1,0 +1,57 @@
+[meta]
+id = "rocket_league"
+name = "Rocket League"
+executable = "RocketLeague.exe"
+enabled = true
+engine = "Unreal Engine 3"
+description = "Ultra low-latency competitive profile: Windows timer at 0.5 ms, dedicated P-Core isolation free of background-process interference, and TASystemSettings.ini analysis."
+author = "Boostora Community"
+
+[cpu]
+enable_core_isolation = true
+reserved_physical_cores = 0
+include_smt_threads = false
+prefer_p_cores = true
+priority = "high"
+
+[system]
+enable_timer_resolution = true
+timer_resolution_ms = 0.5
+high_performance_power_plan = true
+
+[background]
+isolate_background_apps = true
+lower_background_priority = true
+target_processes = [
+    "discord.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "bakkesmod.exe",
+    "spotify.exe",
+]
+
+[config_analysis]
+config_path_hint = "%USERPROFILE%\\Documents\\My Games\\Rocket League\\TAGame\\Config\\TASystemSettings.ini"
+config_format = "ini"
+
+[[config_analysis.tips]]
+key = "AllowPerFrameSleep"
+recommended_value = "False"
+reason = "Disabling AllowPerFrameSleep removes artificial pauses between frames and lowers input latency."
+
+[[config_analysis.tips]]
+key = "OneFrameThreadLag"
+recommended_value = "False"
+reason = "Disabling OneFrameThreadLag removes a full frame of input lag (especially useful on systems with a fast CPU)."
+
+[[config_analysis.tips]]
+key = "DynamicShadows"
+recommended_value = "False"
+reason = "Dynamic shadows burn cycles on the UE3 render thread with no competitive advantage."
+
+[[config_analysis.tips]]
+key = "Bloom"
+recommended_value = "False"
+reason = "Disabling Bloom improves ball visibility and reduces post-processing overhead."

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Boostora Overlay</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <!-- Same look as the CodeNext Launcher FPS HUD: one compact pill. -->
+  <div class="ov" id="ov">
+    <div class="ov-row1">
+      <span class="ov-big" id="ov-cores">--</span>
+      <span class="ov-lbl ov-lbl-big">CORES</span>
+      <i class="ov-sep"></i>
+      <span class="ov-item"><span class="ov-lbl">RAM</span><b id="ov-ram">--</b></span>
+      <span class="ov-item"><span class="ov-lbl">BG</span><b id="ov-bg">0</b></span>
+    </div>
+    <div class="ov-key"><kbd id="ov-key">Ctrl+Alt+F10</kbd><span>clean RAM</span></div>
+<div class="ov-toast" id="ov-toast" hidden></div>
+    <div class="ov-hint" id="ov-hint" hidden>Drag to position · release to save</div>
+    <span id="ov-title" hidden></span>
+  </div>
+  <script type="module" src="overlay.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "appName": "Boostora",
+  "exeName": "boostora-ui.exe",
+  "nsisUninstaller": "uninstall.exe",
+  "installDirName": "Boostora",
+  "appDataDirName": "dev.boostora.gamebooster",
+  "slug": "boostora",
+  "icon": "build/icon.png",
+  "bundler": "tauri",
+  "outputDir": "dist",
+  "setupArtifact": "Boostora-Setup-${version}.exe",
+  "notes": "release-notes.json",
+  "tagPrefix": "boostora-desktop-v"
+}

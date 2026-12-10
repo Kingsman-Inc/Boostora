@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Boostora",
+  "version": "0.2.0",
+  "identifier": "dev.boostora.gamebooster",
+  "build": {
+    "frontendDist": "frontend"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../target/release/boostora-daemon.exe": "boostora-daemon.exe",
+      "../profiles/ets2.toml": "profiles/ets2.toml",
+      "../profiles/gtav_legacy.toml": "profiles/gtav_legacy.toml",
+      "../profiles/rocket_league.toml": "profiles/rocket_league.toml"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "languages": [
+          "English",
+          "PortugueseBR"
+        ],
+        "template": "nsis/installer.nsi",
+        "installerHooks": "nsis/codenext-installer.nsh"
+      }
+    }
+  },
+  "mainBinaryName": "boostora-ui"
+}

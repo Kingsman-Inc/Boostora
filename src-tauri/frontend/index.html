@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en" data-theme="obsidian">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Boostora — Game Booster</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="splash" id="splash" aria-hidden="true">
+      <div class="splash-core">
+        <svg class="splash-logo" width="84" height="84" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path class="sp-ring" d="M12 2.8a9.2 9.2 0 1 0 9.2 9.2" stroke-width="1.2" opacity="0.5" />
+          <path class="sp-ring2" d="M17.2 3.9A9.2 9.2 0 0 1 21.2 12" stroke-width="1.4" />
+          <path class="sp-pulse" d="M5.5 12.5h3l1.8-4.6 3.3 8.4 1.9-3.8h3" stroke-width="1.7" />
+        </svg>
+        <div class="splash-name">Boost<b>ora</b></div>
+        <div class="splash-sub">GAME BOOSTER</div>
+        <div class="splash-bar"><i></i></div>
+      </div>
+    </div>
+    <a href="#main-content" class="skip">Skip to content</a>
+
+    <!-- FRAMELESS TITLEBAR -->
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="tb-left" data-tauri-drag-region>
+        <div class="tb-brand" data-tauri-drag-region>
+          <span class="logo-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+              <path class="lm-ring" d="M12 2.8a9.2 9.2 0 1 0 9.2 9.2" stroke-width="1.6" opacity="0.55" />
+              <path class="lm-ring" d="M17.2 3.9A9.2 9.2 0 0 1 21.2 12" stroke-width="1.6" />
+              <path d="M5.5 12.5h3l1.8-4.6 3.3 8.4 1.9-3.8h3" stroke-width="2" />
+            </svg>
+          </span>
+          <span class="brand-text" data-tauri-drag-region>
+            <span class="brand-name">Boost<b>ora</b></span>
+            <span class="brand-sub">GAME BOOSTER</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="search" role="search">
+        <svg width="14" height="14" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+        <input id="global-search" type="search" placeholder="Search games, processes or tweaks…" aria-label="Quick search" />
+        <kbd>Ctrl K</kbd>
+      </div>
+
+      <div class="tb-right" data-tauri-drag-region>
+        <nav class="tb-nav" aria-label="System and AI">
+          <button class="sb-item tb-item" data-tab="advanced" title="Advanced Lab" aria-label="Advanced Lab">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
+              <span class="sb-text">Advanced Lab</span>
+            </button>
+          <button class="sb-item tb-item" data-tab="logs" title="Activity Log" aria-label="Activity Log">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></svg>
+              <span class="sb-text">Activity Log</span>
+              <span class="sb-badge" id="nav-log-count">0</span>
+            </button>
+          <button class="sb-item tb-item" data-tab="ai" title="AI Diagnostics" aria-label="AI Diagnostics">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z" /></svg>
+              <span class="sb-text">AI Diagnostics</span>
+            </button>
+          <button class="sb-item tb-item" data-tab="settings" title="Settings" aria-label="Settings">
+              <svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+              <span class="sb-text">Settings</span>
+            </button>
+        </nav>
+        <div class="win-buttons">
+          <button class="win-btn" id="win-min" aria-label="Minimize"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
+          <button class="win-btn" id="win-max" aria-label="Maximize"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" /></svg></button>
+          <button class="win-btn close" id="win-close" aria-label="Close"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- WORKSPACE -->
+    <div class="workspace on-boost" id="workspace">
+      <aside class="sidebar" aria-label="Sidebar">
+        <div class="sb-section">
+          <div class="sb-label">MAIN</div>
+          <nav class="sb-nav" aria-label="Main">
+            <button class="sb-item" aria-current="page" data-tab="boost" title="Dashboard" aria-label="Dashboard">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+              <span class="sb-text">Dashboard</span>
+            </button>
+            <button class="sb-item" data-tab="profiles" title="Game Profiles" aria-label="Game Profiles">
+              <svg width="17" height="17" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h6M7 16h8" /></svg>
+              <span class="sb-text">Game Profiles</span>
+              <span class="sb-badge" id="nav-profile-count">0</span>
+            </button>
+            <button class="sb-item" data-tab="processes" title="Processes" aria-label="Processes">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+              <span class="sb-text">Processes</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="sb-footer">
+          <div class="sb-telemetry">
+            <div class="sb-tel-row">
+              <span>System RAM</span>
+              <strong id="sb-ram-pct">--%</strong>
+            </div>
+            <div class="bar-track sm"><div class="bar-fill" id="sb-ram-fill" style="width:0%"></div></div>
+            <dl class="sb-tel-meta">
+              <div><dt>Power plan</dt><dd id="sb-power-name">--</dd></div>
+              <div><dt>Daemon</dt><dd id="sb-daemon-ram">-- MB</dd></div>
+            </dl>
+          </div>
+
+          <div class="sb-actions">
+          <button class="btn primary sm" id="sb-turbo-btn" title="Turbo Boost" aria-label="Turbo Boost">
+            <svg width="14" height="14" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+            <span class="sb-text">Boost</span>
+          </button>
+          <button class="btn sm" id="sb-restore-btn" title="Restore defaults" aria-label="Restore defaults">
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+            <span class="sb-text">Restore</span>
+          </button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main" id="main-content">
+        <div class="scroller">
+
+          <!-- 1. DASHBOARD -->
+          <section class="page active" id="page-boost">
+            <div class="stage">
+              <div class="stage-main" id="stage-hero">
+                <div class="hero-copy">
+                  <span class="kicker state" id="hero-kicker">ZERO-OVERHEAD ENGINE • READY</span>
+                  <h1 id="hero-title">Ready to play</h1>
+                  <p class="lead" id="hero-desc">
+                    Automatically isolates P-Cores, lowers timer latency and frees RAM, with guaranteed rollback.
+                  </p>
+                  <p class="note hero-live" id="hero-live" hidden></p>
+                  <div class="stage-actions">
+                    <button class="btn primary lg" id="btn-turbo-boost">
+                      <svg width="17" height="17" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg>
+                      Turbo Boost Now
+                    </button>
+                    <button class="btn lg" id="btn-restore-defaults">Restore Defaults</button>
+                    <button class="btn lg" id="btn-save-auto" hidden>Save as profile</button>
+                  </div>
+                  <div class="hero-foot">
+                    <div class="stage-top-tags">
+                      <span class="tag ok" id="tag-ac" title="Uses only official Windows APIs and never reads or writes game memory. Kernel anti-cheats may still refuse or flag changes to a protected process.">Anti-cheat: low risk</span>
+                      <span class="tag" id="tag-rollback">Rollback clean</span>
+                      <span class="tag accent" id="tag-daemon-ram">Daemon: -- MB</span>
+                    </div>
+                    <details class="ac-note">
+                      <summary>Online games with anti-cheat?</summary>
+                      <p><strong>Boost (affinity, priority, timer):</strong> low risk. It never reads or writes game memory, but kernel anti-cheats (Vanguard, some EAC setups) may refuse the change. If that happens the log tells you and the game is unaffected.</p>
+                      <p><strong>DXVK / dgVoodoo2:</strong> real risk of a block or ban. Single-player games only. Installation is refused if we detect anti-cheat, but Steam VAC cannot be detected.</p>
+                      <p><strong>Timer, power plan, RAM and DLSS detection:</strong> no risk.</p>
+                    </details>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TELEMETRIA AO VIVO -->
+              <aside class="telemetry" aria-label="Live telemetry">
+                <div class="stat">
+                  <div class="stat-top"><span class="stat-label">RAM</span><strong class="stat-val" id="gauge-ram-val">--%</strong></div>
+                  <svg class="spark" id="spark-ram" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="spark-area" d="" /><path class="spark-line" d="" />
+                  </svg>
+                  <div class="stat-foot" id="bar-ram-text">-- / -- GB</div>
+                </div>
+                <div class="stat">
+                  <div class="stat-top"><span class="stat-label">Cores in use (game)</span><strong class="stat-val" id="stat-cores-val">—</strong></div>
+                  <div class="meter"><div class="meter-fill" id="stat-cores-fill"></div></div>
+                  <div class="stat-foot" id="bar-cpu-text">--</div>
+                </div>
+                <div class="stat">
+                  <div class="stat-top"><span class="stat-label">Optimization</span><strong class="stat-val" id="gauge-score-val">--</strong></div>
+                  <div class="meter"><div class="meter-fill ok" id="gauge-score-ring"></div></div>
+                  <div class="stat-foot">Game Mode, HAGS, power plan and daemon</div>
+                </div>
+              </aside>
+
+              <!-- QUICK ACTION RAIL -->
+              <div class="quick-rail">
+                <button class="rail-card" id="rail-trim-ram">
+                  <span class="rail-ico accent" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2" /><path d="M7 7V4M12 7V4M17 7V4M7 20v-3M12 20v-3M17 20v-3" /></svg></span>
+                  <span class="rail-text"><strong>Free RAM</strong><span id="rail-ram-sub">Trim working sets now</span></span>
+                </button>
+                <button class="rail-card" id="rail-timer" aria-pressed="false">
+                  <span class="rail-ico" id="rail-timer-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></svg></span>
+                  <span class="rail-text"><strong>Low-Latency Timer</strong><span id="rail-timer-sub">Toggle 0.5 ms</span></span>
+                </button>
+                <button class="rail-card" id="rail-power">
+                  <span class="rail-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 3v8" /><path d="M6.3 7a8 8 0 1 0 11.4 0" /></svg></span>
+                  <span class="rail-text"><strong>Power Plan</strong><span id="rail-power-sub">Current: --</span></span>
+                </button>
+                <button class="rail-card" id="rail-ai">
+                  <span class="rail-ico ok" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z" /></svg></span>
+                  <span class="rail-text"><strong>Offline Diagnostics</strong><span id="rail-ai-sub">Suspended (0 MB)</span></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- INTERACTIVE CPU TOPOLOGY + LIVE SLIDER PREVIEW -->
+            <div class="shelf">
+              <div class="shelf-head">
+                <div>
+                  <h2>Core Map</h2>
+                  <p class="note" id="cpu-name-note">Reading topology via Windows API…</p>
+                </div>
+                <div class="shelf-controls">
+                  <select id="preview-profile-select" class="select-pill" aria-label="Preview profile">
+                    <option value="">Current live state</option>
+                  </select>
+                  <span class="legend-dot"><i class="sw game"></i>Game</span>
+                  <span class="legend-dot"><i class="sw bg"></i>Background</span>
+                  <span class="legend-dot"><i class="sw idle"></i>OS</span>
+                </div>
+              </div>
+              <div class="mask-banner" id="mask-banner" hidden></div>
+              <div class="core-grid" id="core-grid"></div>
+            </div>
+          </section>
+
+          <!-- 2. GAME PROFILES -->
+          <section class="page" id="page-profiles">
+            <div class="head">
+              <div><span class="kicker">DECLARATIVE LIBRARY</span><h1>Game Profiles (.toml)</h1></div>
+              <div class="btn-row">
+                <button class="btn" id="btn-reload-profiles">Reload</button>
+                <button class="btn primary" id="btn-new-profile">+ New Profile</button>
+              </div>
+            </div>
+
+            <div class="split-layout">
+              <div class="list-pane">
+                <input type="search" id="profile-search" aria-label="Filter profiles" class="input" placeholder="Filter games or .exe…" />
+                <div class="profile-list" id="profile-list"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <div><h2 id="editor-title">Select a game</h2><p class="note" id="editor-subtitle">Adjust sliders and switches live, or edit the raw TOML.</p></div>
+                  <div class="btn-row">
+                    <button class="chip-btn" id="btn-toggle-raw-toml" aria-pressed="false">Raw TOML</button>
+                    <button class="btn sm" id="btn-preview-from-editor" disabled>Show on CPU</button>
+                    <button class="btn sm primary" id="btn-save-profile" disabled>Save</button>
+                  </div>
+                </div>
+
+                <div id="visual-profile-editor" class="form-stack">
+                  <div class="grid-2">
+                    <label class="field"><span>Executable (.exe)</span><input type="text" id="field-exe" class="input" /></label>
+                    <label class="field"><span>Graphics Engine</span><input type="text" id="field-engine" class="input" /></label>
+                  </div>
+
+                  <!-- INTERACTIVE SLIDERS -->
+                  <div class="slider-box">
+                    <div class="slider-head">
+                      <span>Physical P-Cores Reserved for the Game</span>
+                      <strong class="slider-val" id="val-cores">4 cores</strong>
+                    </div>
+                    <input type="range" class="slider" id="field-cores" aria-label="Reserved physical P-Cores" min="0" max="16" step="1" value="4" />
+                    <div class="slider-ticks"><span>0 (Auto)</span><span>4</span><span>8</span><span>12</span><span>16</span></div>
+                  </div>
+
+                  <div class="grid-2">
+                    <div class="slider-box">
+                      <div class="slider-head">
+                        <span>Timer Resolution</span>
+                        <strong class="slider-val" id="val-timer">1.0 ms</strong>
+                      </div>
+                      <input type="range" class="slider" id="field-timer-ms" aria-label="Timer resolution in ms" min="0.5" max="2.0" step="0.5" value="1.0" />
+                      <div class="slider-ticks"><span>0.5 ms (Lowest)</span><span>1.0 ms</span><span>1.5 ms</span><span>2.0 ms</span></div>
+                    </div>
+
+                    <label class="field" style="justify-content:center">
+                      <span>Process Priority</span>
+                      <select id="field-priority" class="input">
+                        <option value="high">HIGH_PRIORITY_CLASS (Highest)</option>
+                        <option value="above_normal">ABOVE_NORMAL_PRIORITY_CLASS</option>
+                        <option value="normal">NORMAL_PRIORITY_CLASS</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label class="field">
+                    <span>Anti-Cheat Mode</span>
+                    <select id="field-ac" class="input">
+                      <option value="auto">Auto (safe when anti-cheat is detected)</option>
+                      <option value="safe">Safe (never touch the game process)</option>
+                      <option value="full">Full (apply everything, at your own risk)</option>
+                    </select>
+                    <span class="note">Safe mode leaves the game process alone and only tunes Windows and background apps. Safe also stores the priority in the registry (needs Administrator, applies at the next launch).</span>
+                  </label>
+
+                  <label class="field"><span>Config Path (AI Diagnostics)</span><input type="text" id="field-config-path" class="input" /></label>
+
+                  <!-- MODERN PILL TOGGLE SWITCHES -->
+                  <div class="switch-grid">
+                    <label class="toggle-tile">
+                      <div><strong>Profile Enabled</strong><span>Boosts automatically when the game starts</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-enabled" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Core Isolation</strong><span>Dedicates the first P-Cores to the game</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-isolation" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Include SMT Threads</strong><span>Turn off for lower competitive latency</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-smt" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Disable Power Throttling</strong><span>Stops Windows from pushing the game to E-Cores</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-throttle" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Adjust Windows Timer</strong><span>Temporary NtSetTimerResolution</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-timer" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>High Performance Plan</strong><span>Switches and restores automatically</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-power" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Isolate Background Apps</strong><span>Moves Discord/browsers to E-Cores</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-bg-isolate" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Smart Background Manager</strong><span>Moves any app using CPU to E-Cores, efficiency mode</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-bg-dynamic" /><i></i></span>
+                    </label>
+                  </div>
+                </div>
+
+                <div id="raw-toml-editor" class="form-stack" hidden>
+                  <p class="note">Direct advanced editing of the <code>.toml</code> (validated before saving).</p>
+                  <textarea id="raw-toml-textarea" class="input mono" rows="16"></textarea>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. PROCESSES -->
+          <section class="page" id="page-processes">
+            <div class="head">
+              <div><span class="kicker">LIVE MANAGEMENT</span><h1>Running Processes</h1></div>
+              <div class="btn-row">
+                <input type="search" id="proc-search" aria-label="Filter processes" class="input sm-input" placeholder="Filter process or PID…" />
+                <button class="btn" id="btn-refresh-procs">Refresh</button>
+              </div>
+            </div>
+            <div class="panel table-panel">
+              <table class="proc-table">
+                <thead><tr><th>Process</th><th>PID</th><th>RAM</th><th>Priority</th><th>Affinity</th><th>Quick Actions</th></tr></thead>
+                <tbody id="proc-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 4. ADVANCED LAB -->
+          <section class="page" id="page-advanced">
+            <div class="head">
+              <div><span class="kicker">POWER-USER LAB</span><h1>Advanced Settings</h1></div>
+              <button class="btn danger" id="btn-adv-restore">Full Rollback</button>
+            </div>
+            <nav class="subnav" aria-label="Advanced Lab sections">
+              <button class="subnav-btn" data-jump="sec-affinity">Affinity</button>
+              <button class="subnav-btn" data-jump="sec-power">Power &amp; RAM</button>
+              <button class="subnav-btn" data-jump="sec-audit">Audit</button>
+              <button class="subnav-btn" data-jump="sec-gpu">GPU &amp; Upscaling</button>
+              <button class="subnav-btn" data-jump="sec-compat">DXVK / dgVoodoo2</button>
+            </nav>
+            <div class="adv-grid">
+              <div class="panel">
+                <div id="sec-affinity" class="panel-head">
+                  <div><h2>Visual Affinity Builder</h2><p class="note">Click cores to build the hex mask and apply it to a PID.</p></div>
+                  <code class="hex-badge" id="bitmask-hex">0x0000</code>
+                </div>
+                <div class="bitmask-grid" id="bitmask-grid"></div>
+                <div class="btn-row" style="margin-top:12px">
+                  <button class="btn sm" id="bm-select-pcores">P-Cores only</button>
+                  <button class="btn sm" id="bm-select-ecores">E-Cores only</button>
+                  <button class="btn sm" id="bm-select-all">All</button>
+                  <input type="number" id="bm-target-pid" aria-label="Target PID" class="input sm-input" placeholder="Target PID" />
+                  <button class="btn sm primary" id="bm-apply-pid">Apply</button>
+                </div>
+              </div>
+
+              <div id="sec-power" class="panel form-stack">
+                <h2>Windows Timer &amp; Power</h2>
+                <div class="slider-box">
+                  <div class="slider-head">
+                    <span>Manual Timer (<code>NtSetTimerResolution</code>)</span>
+                    <strong class="slider-val" id="adv-timer-val">0.5 ms</strong>
+                  </div>
+                  <input type="range" class="slider" id="adv-timer-slider" aria-label="Manual timer in ms" min="0.5" max="2.0" step="0.5" value="0.5" />
+                  <div class="btn-row" style="margin-top:8px">
+                    <button class="btn sm primary" id="btn-adv-apply-timer">Apply Timer</button>
+                    <button class="btn sm" id="btn-adv-reset-timer">Reset to Windows Default</button>
+                  </div>
+                </div>
+
+                <div class="sub-section">
+                  <span class="sub-label">Active Power Plan: <strong id="adv-power-current">--</strong></span>
+                  <div class="btn-row">
+                    <button class="btn sm" data-power="high_performance">High Performance</button>
+                    <button class="btn sm" data-power="ultimate">Ultimate</button>
+                    <button class="btn sm" data-power="balanced">Balanced</button>
+                    <button class="btn sm" data-power="power_saver">Power Saver</button>
+                  </div>
+                </div>
+
+                <div class="sub-section">
+                  <span class="sub-label">RAM (Safe Working-Set Trim)</span>
+                  <div class="btn-row">
+                    <button class="btn sm primary" id="btn-adv-trim-ram">Free RAM Now</button>
+                    <span class="note" id="adv-trim-result"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="sec-audit" class="panel" style="grid-column: 1 / -1">
+                <h2>Windows Gaming Audit (Read-Only)</h2>
+                <div class="audit-list" id="audit-list"></div>
+              </div>
+
+              <div class="panel" style="grid-column: 1 / -1">
+                <div id="sec-gpu" class="panel-head">
+                  <div>
+                    <h2>GPU &amp; Upscaling (DLSS / FSR / XeSS)</h2>
+                    <p class="note">Read-only detection. Boostora never injects code or modifies game files.</p>
+                  </div>
+                  <button class="btn primary" id="btn-scan-upscalers">Scan game</button>
+                </div>
+                <label class="field"><span>Game folder or .exe (empty = active game)</span><input type="text" id="upscaler-path" class="input" placeholder="C:\Games\MyGame\game.exe" /></label>
+                <div id="upscaler-results" aria-live="polite"><p class="empty-hint">Drag the game .exe onto the window, or paste its path, then click “Scan game”.</p></div>
+              </div>
+
+              <div class="panel" style="grid-column: 1 / -1">
+                <div id="sec-compat" class="panel-head">
+                  <div>
+                    <h2>Graphics Compatibility (DXVK / dgVoodoo2)</h2>
+                    <p class="note">DXVK translates Direct3D 9/10/11 to Vulkan. dgVoodoo2 translates DirectDraw and Direct3D 1–8. They copy DLLs into the game folder (with backup) and can be removed at any time. Do not use them in online games with anti-cheat.</p>
+                  </div>
+                  <button class="btn primary" id="btn-wrap-inspect">Analyze game</button>
+                </div>
+                <label class="field"><span>Game .exe (empty = active game)</span><input type="text" id="wrap-path" class="input" placeholder="C:\Games\MyGame\game.exe" /></label>
+                <div id="wrap-results" aria-live="polite"><p class="empty-hint">Drag the game .exe onto the window, or paste its path, then click “Analyze game”. Boostora will tell you which of the two layers fits that game.</p></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. ACTIVITY LOG -->
+          <section class="page" id="page-logs">
+            <div class="head">
+              <div><span class="kicker">LIVE AUDIT</span><h1>Activity Log</h1></div>
+              <div class="btn-row">
+                <input type="search" id="log-search" aria-label="Filter log" class="input sm-input" placeholder="Filter PID or text…" />
+                <select id="log-filter" aria-label="Log level" class="select-pill">
+                  <option value="ALL">All</option>
+                  <option value="OK">[OK]</option>
+                  <option value="INFO">[INFO]</option>
+                  <option value="WARN">[WARN]</option>
+                  <option value="ERROR">[ERROR]</option>
+                </select>
+                <button class="btn" id="btn-copy-logs">Copy</button>
+                <button class="btn" id="btn-refresh-logs">Refresh</button>
+              </div>
+            </div>
+            <div class="panel"><div class="log-console tall" id="log-console"></div></div>
+          </section>
+
+          <!-- 6. OFFLINE AI -->
+          <section class="page" id="page-ai">
+            <div class="head">
+              <div><span class="kicker">100% LOCAL • ZERO TELEMETRY</span><h1>Offline AI Diagnostics</h1></div>
+              <div class="btn-row">
+                <button class="btn" id="btn-load-sample">Load Sample</button>
+                <button class="btn" id="btn-analyze-session">Analyze Last Session</button>
+              </div>
+            </div>
+            <div class="panel form-stack" id="ai-local">
+              <h2>Local AI (Ollama)</h2>
+              <p class="note" id="ai-ollama-state">Checking Ollama…</p>
+              <div class="btn-row" id="ai-ollama-actions"></div>
+              <label class="field"><span>Model used for analysis</span>
+                <select id="ai-model" class="input" aria-label="AI model"></select>
+              </label>
+              <div id="ai-catalog" class="ai-catalog"></div>
+              <div class="btn-row">
+                <input type="text" id="ai-custom-model" class="input" placeholder="Any Ollama model, e.g. mistral:7b" aria-label="Custom model" style="max-width:320px" />
+                <button class="btn" id="btn-ai-custom" type="button">Download</button>
+              </div>
+              <p class="note">Everything runs on this PC. The model is loaded only while answering and unloaded right after, so it never holds RAM or VRAM during a game.</p>
+            </div>
+            <div class="panel form-stack" style="margin-top:14px">
+              <div class="grid-2">
+                <label class="field"><span>Game Profile</span><select id="ai-profile-select" class="input"></select></label>
+                <label class="field"><span>File Path (.cfg / .ini / .xml)</span><input type="text" id="ai-config-path" class="input" /></label>
+              </div>
+              <label class="field"><span>File contents</span><textarea id="ai-config-text" class="input mono" rows="5"></textarea></label>
+              <div class="btn-row">
+                <button class="btn primary" id="btn-analyze-config">Analyze Configuration</button>
+                <span class="note">Shuts down automatically when a game starts (0 MB RAM/VRAM).</span>
+              </div>
+            </div>
+            <div class="panel" id="ai-results" style="margin-top:14px">
+              <p class="note">Click <strong>Load Sample</strong> then <strong>Analyze Configuration</strong> to try it now.</p>
+            </div>
+          </section>
+
+          <!-- 7. SETTINGS -->
+          <section class="page" id="page-settings">
+            <div class="head"><div><span class="kicker">CODENEXT ECOSYSTEM</span><h1>Settings &amp; Appearance</h1></div></div>
+
+            <div class="panel form-stack" id="set-updates">
+              <h2>Updates</h2>
+              <div class="upd-card">
+                <div class="upd-main">
+                  <div class="upd-ver"><span class="upd-label">Installed</span><strong id="upd-current">v0.1.0</strong></div>
+                  <div class="upd-ver"><span class="upd-label">Latest</span><strong id="upd-latest">—</strong></div>
+                  <div class="upd-status" id="upd-status" role="status" aria-live="polite">Not checked yet</div>
+                </div>
+                <div class="upd-actions">
+                  <button class="btn" id="btn-upd-check" type="button">Check for updates</button>
+                  <button class="btn primary" id="btn-upd-install" type="button" hidden>Download &amp; install</button>
+                </div>
+                <div class="upd-progress" id="upd-progress" hidden><i id="upd-bar"></i></div>
+                <pre class="upd-notes" id="upd-notes" hidden></pre>
+              </div>
+              <div class="switch-grid">
+                <label class="toggle-tile">
+                  <div><strong>Check automatically</strong><span>Looks for updates on start and every 6 hours</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-upd-auto" checked /><i></i></span>
+                </label>
+                <label class="field">
+                  <span>Update channel. Beta gets new features earlier and may be less stable.</span>
+                  <select id="set-upd-channel" class="input" aria-label="Update channel">
+                    <option value="stable">Stable</option>
+                    <option value="beta">Beta</option>
+                  </select>
+                </label>
+              </div>
+              <p class="note" id="upd-last">Updates are checked against the CodeNext server and verified (SHA-256) before installing.</p>
+            </div>
+
+            <div class="panel form-stack">
+              <h2>General</h2>
+              <div class="switch-grid">
+                <label class="field">
+                  <span>Interface language. Technical logs from the background daemon stay in English.</span>
+                  <select id="set-lang" class="input" aria-label="Language">
+                    <option value="en">English</option>
+                    <option value="pt">Português</option>
+                  </select>
+                </label>
+                <label class="toggle-tile">
+                  <div><strong>Start With Windows</strong><span>Runs hidden in the tray so it is always active</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-autostart" /><i></i></span>
+                </label>
+                <label class="toggle-tile">
+                  <div><strong>Keep Running In Tray</strong><span>Closing the window hides it instead of quitting</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-close-tray" checked /><i></i></span>
+                </label>
+                <div class="toggle-tile">
+                  <div><strong>Clean Hotkey</strong><span>Frees RAM from background apps in the middle of a game (never touches the game)</span></div>
+                  <div class="btn-row"><select id="set-hotkey" class="input" aria-label="Clean hotkey"></select><button class="btn sm" id="btn-clean-now" type="button">Clean now</button></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel form-stack">
+              <h2>Appearance</h2>
+              <div class="theme-grid">
+                <button class="theme-chip" data-set-theme="auto"><i style="background:linear-gradient(90deg,#0b0b12 50%,#f4f5f9 50%)"></i>System</button>
+                <button class="theme-chip" data-set-theme="obsidian"><i style="background:#6366f1"></i>Obsidian</button>
+                <button class="theme-chip" data-set-theme="oled"><i style="background:#38bdf8"></i>OLED</button>
+                <button class="theme-chip" data-set-theme="sapphire"><i style="background:#3b82f6"></i>Sapphire</button>
+                <button class="theme-chip" data-set-theme="emerald"><i style="background:#10b981"></i>Emerald</button>
+                <button class="theme-chip" data-set-theme="violet"><i style="background:#a855f7"></i>Violet</button>
+                <button class="theme-chip" data-set-theme="ruby"><i style="background:#f43f5e"></i>Ruby</button>
+                <button class="theme-chip" data-set-theme="amber"><i style="background:#f59e0b"></i>Amber</button>
+                <button class="theme-chip" data-set-theme="light"><i style="background:#e5e7ef;border:1px solid #9aa0b4"></i>Light</button>
+              </div>
+              <div class="slider-box" style="margin-top:8px">
+                <div class="slider-head">
+                  <span>Interface Scale</span>
+                  <strong class="slider-val" id="val-scale">100%</strong>
+                </div>
+                <input type="range" class="slider" id="set-scale-slider" aria-label="Interface scale" min="85" max="115" step="5" value="100" />
+                <div class="slider-ticks"><span>85%</span><span>95%</span><span>100%</span><span>105%</span><span>115%</span></div>
+              </div>
+              <div class="switch-grid">
+                <label class="toggle-tile">
+                  <div><strong>High Contrast</strong><span>Maximum-contrast borders and text (WCAG)</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-contrast" /><i></i></span>
+                </label>
+                <label class="toggle-tile">
+                  <div><strong>Reduce Motion</strong><span>Disables animations and transitions</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-motion" /><i></i></span>
+                </label>
+                <label class="toggle-tile">
+                  <div><strong>Compact Density</strong><span>More information on screen</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-compact" /><i></i></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="panel form-stack">
+              <h2>Performance</h2>
+              <div class="switch-grid">
+                <label class="toggle-tile">
+                  <div><strong>Move All Background Apps</strong><span>Sends every open app to the cores the game does not use</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-isolate-all" checked /><i></i></span>
+                </label>
+                <label class="toggle-tile">
+                  <div><strong>Auto-Detect Games</strong><span>Boosts games that have no profile (safe defaults)</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-autodetect" checked /><i></i></span>
+                </label>
+                <div class="toggle-tile">
+                  <div><strong>Game Profiles</strong><span>Created automatically for every installed game (Steam, Epic, GOG) and for new installs</span></div>
+                  <button class="btn sm" id="btn-scan-games" type="button">Scan installed games</button>
+                </div>
+                <label class="toggle-tile">
+                  <div><strong>Eco Mode (0% CPU)</strong><span>Pauses the UI auto-refresh</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-eco" /><i></i></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="panel form-stack">
+              <h2>In-Game Overlay</h2>
+              <div class="switch-grid">
+                <label class="toggle-tile">
+                  <div><strong>In-Game Overlay</strong><span>Small live panel over the game (borderless/windowed only)</span></div>
+                  <span class="pill-switch"><input type="checkbox" id="set-overlay" checked /><i></i></span>
+                </label>
+                <label class="field">
+                  <span>Overlay position. Auto uses the top-left and sits beside any other overlay already there.</span>
+                  <select id="set-overlay-pos" class="input" aria-label="Overlay position">
+                    <option value="auto">Auto</option>
+                    <option value="tl">Top-left</option>
+                    <option value="tr">Top-right</option>
+                    <option value="bl">Bottom-left</option>
+                    <option value="br">Bottom-right</option>
+                    <option value="custom">Custom (dragged)</option>
+                  </select>
+                </label>
+              </div>
+              <div><button class="btn" id="btn-move-overlay" type="button">Move overlay…</button></div>
+            </div>
+
+            <div class="panel form-stack">
+              <h2>About &amp; Data</h2>
+              <p class="note">Boostora <strong id="about-version">v0.1.0</strong> · data folder: <code id="about-dir">—</code></p>
+              <div class="upd-actions">
+                <button class="btn" id="btn-open-data" type="button">Open data folder</button>
+                <button class="btn danger" id="btn-reset-settings" type="button">Reset interface settings</button>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+    </div>
+
+    <!-- NEW PROFILE MODAL -->
+    <dialog class="modal" id="new-profile-modal" aria-labelledby="np-title">
+      <div class="modal-body">
+        <h2 id="np-title">New Game Profile (.toml)</h2>
+        <p class="note">Saved automatically to <code>profiles/</code>.</p>
+        <div class="form-stack" style="margin-top:14px">
+          <label class="field"><span>Game Name</span><input type="text" id="np-name" class="input" placeholder="e.g. Counter-Strike 2" /></label>
+          <label class="field"><span>Executable (.exe)</span><input type="text" id="np-exe" class="input" placeholder="e.g. cs2.exe" /></label>
+          <div class="slider-box">
+            <div class="slider-head"><span>Reserved P-Cores</span><strong class="slider-val" id="np-cores-val">Auto (all P-Cores)</strong></div>
+            <input type="range" class="slider" id="np-cores" aria-label="Reserved P-Cores" min="0" max="16" step="1" value="0" />
+          </div>
+          <label class="field"><span>Timer (ms)</span>
+            <select id="np-timer" class="input">
+              <option value="0.5">0.5 ms (Competitive)</option>
+              <option value="1.0">1.0 ms (Balanced)</option>
+            </select>
+          </label>
+          <div class="btn-row" style="justify-content:flex-end;margin-top:6px">
+            <button class="btn" id="btn-cancel-np">Cancel</button>
+            <button class="btn primary" id="btn-create-np">Create Profile</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

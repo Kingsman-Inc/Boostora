@@ -1,0 +1,16 @@
+{
+  "name": "boostora",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Boostora - transparent Game Booster for Windows",
+  "scripts": {
+    "start": ".\\run-boostora.bat",
+    "build": "cargo build --workspace",
+    "test": "cargo test --workspace && node --test scripts/make-update-artifacts.test.js",
+    "dist": "node scripts/dist.js",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.5"
+  }
+}

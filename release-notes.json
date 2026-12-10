@@ -1,0 +1,11 @@
+{
+  "0.2.0": {
+    "en": [
+      "In-app updates with a verified (SHA-256) download.",
+      "Automatic game profiles for Steam, Epic, GOG, Ubisoft Connect, EA App and Xbox.",
+      "Clean hotkey shown on the overlay and selectable in Settings.",
+      "Runs in the tray, moves all background apps to the free cores, local AI (Ollama) manager.",
+      "New startup animation, light theme and a reorganised Settings page."
+    ]
+  }
+}
