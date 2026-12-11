@@ -18,6 +18,8 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "CodeNext",
+    "copyright": "Copyright © 2026 CodeNext",
     "targets": [
       "nsis"
     ],

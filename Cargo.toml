@@ -11,7 +11,7 @@ members = [
 version = "0.2.3"
 edition = "2021"
 license = "MIT"
-authors = ["Boostora Contributors"]
+authors = ["CodeNext"]
 repository = "https://github.com/boostora/boostora"
 description = "Ultra-lightweight, transparent, open-source Game Booster for Windows with optional offline AI diagnostics."
 

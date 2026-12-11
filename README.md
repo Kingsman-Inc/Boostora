@@ -2,6 +2,8 @@
 
 **Boostora** é um Game Booster open-source, ultraleve e 100% transparente para Windows, escrito em **Rust**, com foco em **zero-overhead durante o jogo**, **rollback transacional** e **diagnóstico assistido por IA local opcional**.
 
+Desenvolvido pela **CodeNext**.
+
 ## Arquitetura
 
 ```text
