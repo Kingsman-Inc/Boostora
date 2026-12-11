@@ -1,4 +1,9 @@
 {
+  "0.2.4": {
+    "en": [
+      "Boostora is now published as a CodeNext app: CodeNext appears as the publisher in the installer, Windows and the About page."
+    ]
+  },
   "0.2.3": {
     "en": [
       "Fix: in-app updates now use the public CodeNext servers (api.thecodenext.com / beta.thecodenext.com). Versions 0.2.2 and older cannot see updates, so install this one manually once."
