@@ -14,8 +14,8 @@ use std::process::{Command, Stdio};
 use tauri::Emitter;
 
 const SLUG: &str = "boostora";
-const ORIGIN_STABLE: &str = "https://codenest-server-production.up.railway.app";
-const ORIGIN_BETA: &str = "https://codenest-server-beta-production.up.railway.app";
+const ORIGIN_STABLE: &str = "https://api.thecodenext.com";
+const ORIGIN_BETA: &str = "https://beta.thecodenext.com";
 const MIN_INSTALLER_BYTES: u64 = 1_000_000;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -500,14 +500,14 @@ mod tests {
         assert!(trusted(&format!("{p}/updates/boostora/community/files/x.exe"), Channel::Community));
         assert!(!trusted(&format!("{p}/updates/other-app/community/files/x.exe"), Channel::Community));
         assert!(!trusted("https://evil.example.com/x.exe", Channel::Stable));
-        assert!(!trusted("http://codenest-server-production.up.railway.app/x.exe", Channel::Stable));
+        assert!(!trusted("http://api.thecodenext.com/x.exe", Channel::Stable));
     }
 
     #[test]
     fn loopback_override_only() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("BOOSTORA_UPDATE_BASE", "https://evil.example.com");
-        assert!(origin_stable().contains("railway"));
+        assert!(origin_stable().contains("thecodenext.com"));
         std::env::set_var("BOOSTORA_UPDATE_BASE", "http://127.0.0.1:9999/");
         assert_eq!(origin_stable(), "http://127.0.0.1:9999");
         std::env::remove_var("BOOSTORA_UPDATE_BASE");
