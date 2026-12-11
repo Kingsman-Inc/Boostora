@@ -34,6 +34,7 @@ async function tick() {
     $("ov-bcores").textContent = bg ? String(bg) : "--";
     const tel = await invoke("get_system_telemetry");
     $("ov-ram").textContent = `${tel.ram_load_percent}%`;
+    await hwTick();
   } catch { /* o daemon pode estar a reiniciar */ }
 }
 

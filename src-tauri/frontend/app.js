@@ -364,7 +364,7 @@ async function refreshTelemetry() {
     pushRamSample(tel.ram_load_percent);
     document.getElementById("hw-ram-load").textContent = `${tel.ram_load_percent}%`;
     document.getElementById("hw-ram-fill").style.width = `${tel.ram_load_percent}%`;
-    document.getElementById("hw-ram-used").textContent = `${usedGb} / ${totalGb} GB`;
+    document.getElementById("hw-ram-used").textContent = `${usedGb} GB`;
 
     // Live Optimization Score (0-100)
     let score = 40;
