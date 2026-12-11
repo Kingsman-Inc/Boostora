@@ -1,4 +1,11 @@
 {
+  "0.2.5": {
+    "en": [
+      "Dashboard shows live CPU, RAM and GPU readings: load, clock speed, RAM type and speed, VRAM and GPU cores (a dash when your PC cannot report a value).",
+      "The in-game overlay has a second line with CPU, RAM, GPU and VRAM.",
+      "CPU detection now reads every Windows processor group (PCs with more than 64 threads). The boost still applies to the first 64 threads."
+    ]
+  },
   "0.2.4": {
     "en": [
       "Boostora is now published as a CodeNext app: CodeNext appears as the publisher in the installer, Windows and the About page.",
