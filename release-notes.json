@@ -1,4 +1,9 @@
 {
+  "0.2.3": {
+    "en": [
+      "Fix: in-app updates now use the public CodeNext servers (api.thecodenext.com / beta.thecodenext.com). Versions 0.2.2 and older cannot see updates, so install this one manually once."
+    ]
+  },
   "0.2.2": {
     "en": [
       "Slimmer one-line overlay, with the clean hotkey on the same line.",
