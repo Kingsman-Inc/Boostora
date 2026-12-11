@@ -1,7 +1,8 @@
 {
   "0.2.4": {
     "en": [
-      "Boostora is now published as a CodeNext app: CodeNext appears as the publisher in the installer, Windows and the About page."
+      "Boostora is now published as a CodeNext app: CodeNext appears as the publisher in the installer, Windows and the About page.",
+      "The Updates page shows the latest version as soon as the app opens, without clicking."
     ]
   },
   "0.2.3": {

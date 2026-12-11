@@ -720,6 +720,7 @@ const autoEl = document.getElementById("set-autodetect");
 
   invoke("app_info").then((i) => {
     document.getElementById("about-version").textContent = `v${i.version}`;
+    const uc = document.getElementById("upd-current"); if (uc) uc.textContent = `v${i.version}`;
     document.getElementById("about-dir").textContent = i.dataDir;
   }).catch(() => {});
   document.getElementById("btn-open-data").addEventListener("click", () => invoke("open_data_dir").catch(() => {}));
@@ -768,7 +769,10 @@ function setupUpdates() {
       if (info.status === "available") status("new", t("Update available: v{0}", info.latest) + (info.channel !== "stable" ? ` (${chanLabel(info.channel)})` : ""));
       else if (info.status === "no_feed") status("", t("No release published yet"));
       else status("ok", t("You are up to date"));
-      if (info.status === "available" && !manual) showToast(t("Boostora v{0} is available (Settings)", info.latest));
+      if (info.status === "available" && !manual && localStorage.getItem("cp_upd_toasted") !== info.latest) {
+        localStorage.setItem("cp_upd_toasted", info.latest);
+        showToast(t("Boostora v{0} is available (Settings)", info.latest));
+      }
     } catch (e) {
       info = null;
       $("btn-upd-install").hidden = true;
@@ -803,8 +807,9 @@ function setupUpdates() {
     else if (stage === "install") { status("new", t("Installing… Boostora will restart.")); }
   });
 
-  const last = Number(localStorage.getItem("cp_upd_last") || 0);
-  if (autoEl.checked && Date.now() - last > 6 * 3600 * 1000) setTimeout(() => checkUpdate(false), 4000);
+  // Fill "Latest" as soon as the app opens (the window is rebuilt on every open), so a fresh install already shows it.
+  // Honours the auto-check switch only for the periodic re-check below; this first look is a single small request.
+  setTimeout(() => checkUpdate(false), 800);
   setInterval(() => { if (autoEl.checked) checkUpdate(false); }, 6 * 3600 * 1000);
 }
 
