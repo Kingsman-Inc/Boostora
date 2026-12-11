@@ -2,21 +2,24 @@
    Visual style copied from the CodeNext Launcher FPS HUD (overlay.rs):
    bg #111115 @ ~83%, 1.2px border #A5B4FC @ 22%, radius 10, Segoe UI. */
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
-.ov { margin: 6px; width: max-content; min-width: 266px; height: 36px; box-sizing: border-box; border-radius: 10px; background: rgba(17, 17, 21, 0.83); border: 1.2px solid rgba(165, 180, 252, 0.22); color: #f4f4f6; position: relative; }
+.ov { margin: 6px; width: max-content; min-width: 266px; height: 62px; box-sizing: border-box; border-radius: 10px; background: rgba(17, 17, 21, 0.83); border: 1.2px solid rgba(165, 180, 252, 0.22); color: #f4f4f6; position: relative; }
 .ov-row1 { display: flex; width: max-content; align-items: center; height: 36px; padding: 0 12px; box-sizing: border-box; white-space: nowrap; }
+.ov-row2 { display: flex; align-items: center; height: 24px; padding: 0 12px; margin-top: -4px; white-space: nowrap; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.ov-row2 .ov-item { margin-right: 14px; min-width: 0; }
+.ov-sub { font-weight: 600 !important; color: rgba(200, 203, 224, 0.85) !important; margin-left: 2px; }
 .ov-big { font-size: 17.5px; font-weight: 700; color: #34d399; min-width: 44px; line-height: 1; }
 .ov-lbl { font-size: 10.5px; color: rgba(148, 148, 166, 0.69); letter-spacing: 0.02em; }
 .ov-lbl-big { margin: 3px 0 0 2px; width: 40px; }
 .ov-sep { width: 1px; height: 20px; background: rgba(255, 255, 255, 0.19); margin: 0 10px 0 4px; flex-shrink: 0; }
 .ov-item { display: flex; align-items: baseline; gap: 4px; margin-right: 10px; min-width: 40px; }
 .ov-item b { font-size: 12px; font-weight: 700; color: #f4f4f6; font-variant-numeric: tabular-nums; }
-.ov-hint { position: absolute; left: 12px; right: 8px; top: 35px; font-size: 10.5px; color: #a5b4fc; }
+.ov-hint { position: absolute; left: 12px; right: 8px; top: 61px; font-size: 10.5px; color: #a5b4fc; }
 .ov-hint[hidden] { display: none; }
 
 /* Move mode (like the Launcher): taller card, 2px #6366F1 border, hint line. */
-.ov.editing { height: 58px; border: 2px solid #6366f1; cursor: move; }
+.ov.editing { height: 84px; border: 2px solid #6366f1; cursor: move; }
 .ov.editing .ov-row1 { height: 34px; }
-.ov.editing .ov-hint { top: 33px; }
+.ov.editing .ov-hint { top: 59px; }
 
 /* Short confirmation after the clean hotkey. */
 .ov-toast { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: #0f1a16; color: #34d399; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; }

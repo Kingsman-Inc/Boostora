@@ -201,6 +201,37 @@
               </div>
             </div>
 
+            <!-- HARDWARE AO VIVO: CPU, RAM, GPU -->
+            <div class="hw-strip" aria-label="Hardware">
+              <div class="stat hw-card" id="hw-cpu">
+                <div class="stat-top"><span class="stat-label">CPU</span><strong class="stat-val" id="hw-cpu-load">--</strong></div>
+                <div class="meter"><div class="meter-fill" id="hw-cpu-fill"></div></div>
+                <div class="hw-lines">
+                  <span><i>Clock</i><b id="hw-cpu-mhz">--</b></span>
+                  <span><i>Base</i><b id="hw-cpu-base">--</b></span>
+                  <span><i>Cores</i><b id="hw-cpu-cores">--</b></span>
+                </div>
+              </div>
+              <div class="stat hw-card" id="hw-ram">
+                <div class="stat-top"><span class="stat-label">RAM</span><strong class="stat-val" id="hw-ram-load">--</strong></div>
+                <div class="meter"><div class="meter-fill" id="hw-ram-fill"></div></div>
+                <div class="hw-lines">
+                  <span><i>Used</i><b id="hw-ram-used">--</b></span>
+                  <span><i>Speed</i><b id="hw-ram-speed">--</b></span>
+                  <span><i>Type</i><b id="hw-ram-type">--</b></span>
+                </div>
+              </div>
+              <div class="stat hw-card" id="hw-gpu">
+                <div class="stat-top"><span class="stat-label" id="hw-gpu-name">GPU</span><strong class="stat-val" id="hw-gpu-load">--</strong></div>
+                <div class="meter"><div class="meter-fill ok" id="hw-gpu-fill"></div></div>
+                <div class="hw-lines">
+                  <span><i>VRAM</i><b id="hw-gpu-vram">--</b></span>
+                  <span><i>Clock</i><b id="hw-gpu-mhz">--</b></span>
+                  <span><i>Cores</i><b id="hw-gpu-cores">--</b></span>
+                </div>
+              </div>
+            </div>
+
             <!-- INTERACTIVE CPU TOPOLOGY + LIVE SLIDER PREVIEW -->
             <div class="shelf">
               <div class="shelf-head">

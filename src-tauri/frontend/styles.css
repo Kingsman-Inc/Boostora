@@ -234,6 +234,14 @@ input[type="range"].slider::-webkit-slider-thumb:hover { transform: scale(1.18);
 .pill-switch input:checked + i::after { transform: translateX(18px); }
 
 /* MAPA DE NÚCLEOS */
+.hw-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.hw-card { gap: 10px; }
+.hw-card .stat-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-lines { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+.hw-lines span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hw-lines i { font-style: normal; font-size: 0.75rem; color: var(--muted); }
+.hw-lines b { font-size: 0.929rem; font-weight: 650; white-space: nowrap; }
+@media (max-width: 900px) { .hw-strip { grid-template-columns: 1fr; } }
 .shelf { margin-top: 26px; }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .shelf-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 0.857rem; color: var(--muted); }

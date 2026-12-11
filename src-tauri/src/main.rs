@@ -5,6 +5,7 @@ mod background;
 mod game_scan;
 mod updater;
 mod power_tools;
+mod hw_stats;
 mod upscalers;
 mod wrappers;
 
@@ -38,9 +39,9 @@ static OVERLAY_POS: AtomicU8 = AtomicU8::new(0);
 const OVERLAY_PAD: f64 = 6.0;
 const OVERLAY_W: f64 = 560.0;
 /// Window height leaves room for the "Drag to move / Done" bar shown in move mode.
-const OVERLAY_H: f64 = 70.0;
+const OVERLAY_H: f64 = 96.0;
 /// Height of the card in normal mode (used to align it to bottom corners).
-const OVERLAY_CARD_H: f64 = 36.0;
+const OVERLAY_CARD_H: f64 = 62.0;
 const OVERLAY_MARGIN: f64 = 16.0;
 
 #[tauri::command]
@@ -676,6 +677,10 @@ fn wrapper_open_config(exe_path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_hw_stats() -> hw_stats::HwStats {
+    hw_stats::get_hw_stats()
+}
+#[tauri::command]
 fn get_system_telemetry() -> power_tools::SystemTelemetry {
     power_tools::get_system_telemetry()
 }
@@ -823,6 +828,7 @@ fn main() {
             ai_delete_model,
             ai_open_ollama_download,
             get_system_telemetry,
+            get_hw_stats,
             scan_upscalers,
             wrapper_inspect,
             wrapper_install,

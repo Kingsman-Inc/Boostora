@@ -320,6 +320,40 @@ function setAcTag(s) {
   }
 }
 
+// Hardware ao vivo (CPU / RAM / GPU). Valores que o PC não consegue dar aparecem como "--", nunca inventados.
+const fmtMhz = (m) => (m == null ? "--" : m >= 1000 ? `${(m / 1000).toFixed(2)} GHz` : `${m} MHz`);
+const fmtGb = (mb) => `${(mb / 1024).toFixed(1)} GB`;
+let lastHw = null;
+function pickGpu(gpus) {
+  if (!gpus?.length) return null;
+  // A placa dedicada (mais VRAM) é a que interessa em jogo; a integrada fica como alternativa.
+  return [...gpus].sort((a, b) => b.vram_total_mb - a.vram_total_mb)[0];
+}
+async function refreshHw() {
+  try {
+    const hw = await invoke("get_hw_stats");
+    lastHw = hw;
+    const $ = (id) => document.getElementById(id);
+    if (!$("hw-cpu-load")) return;
+    $("hw-cpu-load").textContent = hw.cpu_load_percent == null ? "--" : `${Math.round(hw.cpu_load_percent)}%`;
+    $("hw-cpu-fill").style.width = `${hw.cpu_load_percent ?? 0}%`;
+    $("hw-cpu-mhz").textContent = fmtMhz(hw.cpu_mhz);
+    $("hw-cpu-base").textContent = fmtMhz(hw.cpu_base_mhz);
+    const topo = lastStatus?.topology;
+    $("hw-cpu-cores").textContent = topo ? `${topo.total_physical_cores}C / ${topo.total_logical_processors}T` : "--";
+    $("hw-ram-speed").textContent = hw.ram_mts ? `${hw.ram_mts} MT/s` : "--";
+    $("hw-ram-type").textContent = hw.ram_type ? `${hw.ram_type}${hw.ram_modules > 1 ? ` ×${hw.ram_modules}` : ""}` : "--";
+    const g = pickGpu(hw.gpus);
+    $("hw-gpu-name").textContent = g ? g.name : "GPU";
+    $("hw-gpu-name").title = g ? g.name : "";
+    $("hw-gpu-load").textContent = g?.load_percent == null ? "--" : `${Math.round(g.load_percent)}%`;
+    $("hw-gpu-fill").style.width = `${g?.load_percent ?? 0}%`;
+    $("hw-gpu-vram").textContent = !g ? "--" : g.vram_used_mb != null ? `${fmtGb(g.vram_used_mb)} / ${fmtGb(g.vram_total_mb)}` : fmtGb(g.vram_total_mb);
+    $("hw-gpu-mhz").textContent = fmtMhz(g?.clock_mhz);
+    $("hw-gpu-cores").textContent = g?.cores ?? "--";
+  } catch (e) { console.error(e); }
+}
+
 async function refreshTelemetry() {
   try {
     const tel = await invoke("get_system_telemetry");
@@ -328,6 +362,9 @@ async function refreshTelemetry() {
     document.getElementById("bar-ram-text").textContent = `${usedGb} / ${totalGb} GB`;
     document.getElementById("gauge-ram-val").textContent = `${tel.ram_load_percent}%`;
     pushRamSample(tel.ram_load_percent);
+    document.getElementById("hw-ram-load").textContent = `${tel.ram_load_percent}%`;
+    document.getElementById("hw-ram-fill").style.width = `${tel.ram_load_percent}%`;
+    document.getElementById("hw-ram-used").textContent = `${usedGb} / ${totalGb} GB`;
 
     // Live Optimization Score (0-100)
     let score = 40;
@@ -1225,10 +1262,11 @@ window.addEventListener("DOMContentLoaded", () => {
   wireEvents();
   refreshStatus();
   refreshTelemetry();
+  refreshHw();
   refreshProfiles();
   refreshLogs();
   window.__applyInitialLang();
   setInterval(() => {
-    if (!ecoMode && !document.hidden) { refreshStatus(); refreshTelemetry(); }
+    if (!ecoMode && !document.hidden) { refreshStatus(); refreshTelemetry(); refreshHw(); }
   }, 2500);
 });

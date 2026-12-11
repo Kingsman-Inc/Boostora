@@ -6,6 +6,20 @@ const $ = (id) => document.getElementById(id);
 
 applyLang(localStorage.getItem("cp_lang") || "en");
 
+const ghz = (m) => (m == null ? "" : m >= 1000 ? `${(m / 1000).toFixed(1)}GHz` : `${m}MHz`);
+const gb = (mb) => (mb / 1024).toFixed(1);
+async function hwTick() {
+try {
+const hw = await invoke("get_hw_stats");
+$("ov-cpu").textContent = hw.cpu_load_percent == null ? "--" : `${Math.round(hw.cpu_load_percent)}%`;
+$("ov-cpu-mhz").textContent = ghz(hw.cpu_mhz);
+$("ov-ram-spd").textContent = hw.ram_mts ? `${hw.ram_type || ""} ${hw.ram_mts}`.trim() : "--";
+const g = hw.gpus && hw.gpus.length ? [...hw.gpus].sort((a, b) => b.vram_total_mb - a.vram_total_mb)[0] : null;
+$("ov-gpu").textContent = g && g.load_percent != null ? `${Math.round(g.load_percent)}%` : "--";
+$("ov-gpu-mhz").textContent = g ? ghz(g.clock_mhz) : "";
+$("ov-vram").textContent = !g ? "--" : g.vram_used_mb != null ? `${gb(g.vram_used_mb)}/${gb(g.vram_total_mb)}GB` : `${gb(g.vram_total_mb)}GB`;
+} catch { /* sem leituras de hardware */ }
+}
 async function tick() {
   try {
     const st = await invoke("get_status");

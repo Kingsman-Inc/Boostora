@@ -34,6 +34,10 @@ pub struct PhysicalCoreInfo {
     pub ccd_index: usize,
     /// Whether this physical core has SMT / Hyper-Threading enabled (>1 logical thread).
     pub has_smt: bool,
+    /// Windows processor group (0 on PCs with up to 64 logical processors). Affinity masks only
+    /// work inside one group, so Boostora only schedules group 0 but still reports every group.
+    #[serde(default)]
+    pub processor_group: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -65,7 +69,11 @@ impl CpuTopology {
         let mut views = Vec::with_capacity(self.total_logical_processors);
         for core in &self.cores {
             for (idx, &logical_id) in core.logical_ids.iter().enumerate() {
-                let bit = 1usize.checked_shl(logical_id as u32).unwrap_or(0);
+                let bit = if core.processor_group == 0 {
+                    1usize.checked_shl(logical_id as u32).unwrap_or(0)
+                } else {
+                    0
+                };
                 let role = if game_mask != 0 && (game_mask & bit) != 0 {
                     CoreRole::Game
                 } else if bg_mask != 0 && (bg_mask & bit) != 0 {

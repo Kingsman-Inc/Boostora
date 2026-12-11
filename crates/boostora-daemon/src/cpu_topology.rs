@@ -110,7 +110,7 @@ pub fn compute_affinity_plan(topology: &CpuTopology, cfg: &CpuIsolationConfig) -
     let (game_cores, bg_cores) = ordered_cores.split_at(reserved_count);
 
     let mut game_mask: usize = 0;
-    for core in game_cores {
+    for core in game_cores.iter().filter(|c| c.processor_group == 0) {
         if cfg.include_smt_threads {
             for &lp in &core.logical_ids {
                 if lp < usize::BITS as usize {
@@ -125,7 +125,7 @@ pub fn compute_affinity_plan(topology: &CpuTopology, cfg: &CpuIsolationConfig) -
     }
 
     let mut background_mask: usize = 0;
-    for core in bg_cores {
+    for core in bg_cores.iter().filter(|c| c.processor_group == 0) {
         for &lp in &core.logical_ids {
             if lp < usize::BITS as usize {
                 background_mask |= 1usize << lp;
@@ -149,10 +149,21 @@ pub fn compute_affinity_plan(topology: &CpuTopology, cfg: &CpuIsolationConfig) -
 pub fn detect_cpu_topology() -> CpuTopology {
     use std::collections::BTreeMap;
     use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows::Win32::System::Threading::{GetActiveProcessorCount, GetActiveProcessorGroupCount};
     use windows::Win32::System::SystemInformation::{
-        GetLogicalProcessorInformationEx, RelationCache, RelationProcessorCore,
-        SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+        GetLogicalProcessorInformationEx,
+        RelationCache, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
     };
+
+    // Windows splits PCs with more than 64 logical processors into "processor groups".
+    // Give every logical processor a machine-wide index (group 0 keeps 0..n-1, so masks still match).
+    let group_count = unsafe { GetActiveProcessorGroupCount() } as usize;
+    let mut group_offset: Vec<usize> = Vec::with_capacity(group_count.max(1));
+    let mut acc = 0usize;
+    for g in 0..group_count.max(1) {
+        group_offset.push(acc);
+        acc += unsafe { GetActiveProcessorCount(g as u16) } as usize;
+    }
 
     let cpu_name = read_cpu_brand_name().unwrap_or_else(|| "Unknown Windows CPU".to_string());
 
@@ -191,7 +202,7 @@ pub fn detect_cpu_topology() -> CpuTopology {
 
     // 1. Collect L3 cache masks to identify AMD Ryzen CCDs / cache clusters.
     let cache_buf = query_relation(RelationCache);
-    let mut l3_masks: Vec<usize> = Vec::new();
+    let mut l3_masks: Vec<(u16, usize)> = Vec::new();
     let mut offset = 0usize;
     while offset + std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>() <= cache_buf.len()
     {
@@ -203,9 +214,10 @@ pub fn detect_cpu_topology() -> CpuTopology {
         }
         let cache = unsafe { &info.Anonymous.Cache };
         if cache.Level == 3 {
-            let mask = unsafe { cache.Anonymous.GroupMask.Mask };
-            if mask != 0 && !l3_masks.contains(&mask) {
-                l3_masks.push(mask);
+            let gm = unsafe { cache.Anonymous.GroupMask };
+            let key = (gm.Group, gm.Mask);
+            if gm.Mask != 0 && !l3_masks.contains(&key) {
+                l3_masks.push(key);
             }
         }
         offset += info.Size as usize;
@@ -213,7 +225,7 @@ pub fn detect_cpu_topology() -> CpuTopology {
 
     // 2. Collect physical cores, SMT siblings, and EfficiencyClass (P-Core vs E-Core).
     let core_buf = query_relation(RelationProcessorCore);
-    let mut raw_cores: Vec<(Vec<usize>, u8, usize)> = Vec::new();
+    let mut raw_cores: Vec<(Vec<usize>, u8, usize, u16)> = Vec::new();
     let mut max_eff: u8 = 0;
     let mut min_eff: u8 = u8::MAX;
 
@@ -231,20 +243,22 @@ pub fn detect_cpu_topology() -> CpuTopology {
         max_eff = max_eff.max(eff);
         min_eff = min_eff.min(eff);
 
+        let group = proc_rel.GroupMask[0].Group;
         let group_mask = proc_rel.GroupMask[0].Mask;
+        let base = group_offset.get(group as usize).copied().unwrap_or(0);
         let mut logical_ids = Vec::new();
         for bit in 0..(usize::BITS as usize) {
             if (group_mask & (1usize << bit)) != 0 {
-                logical_ids.push(bit);
+                logical_ids.push(base + bit);
             }
         }
 
         if !logical_ids.is_empty() {
             let ccd_idx = l3_masks
                 .iter()
-                .position(|&m| (m & group_mask) != 0)
+                .position(|&(g, m)| g == group && (m & group_mask) != 0)
                 .unwrap_or(0);
-            raw_cores.push((logical_ids, eff, ccd_idx));
+            raw_cores.push((logical_ids, eff, ccd_idx, group));
         }
 
         offset += info.Size as usize;
@@ -263,6 +277,7 @@ pub fn detect_cpu_topology() -> CpuTopology {
                 kind: CoreKind::Performance,
                 ccd_index: 0,
                 has_smt: false,
+                processor_group: 0,
             })
             .collect();
         return CpuTopology {
@@ -284,7 +299,7 @@ pub fn detect_cpu_topology() -> CpuTopology {
     let mut p_core_count = 0usize;
     let mut e_core_count = 0usize;
 
-    for (phys_idx, (logical_ids, eff, ccd_idx)) in raw_cores.into_iter().enumerate() {
+    for (phys_idx, (logical_ids, eff, ccd_idx, group)) in raw_cores.into_iter().enumerate() {
         let kind = if is_hybrid && eff < max_eff {
             e_core_count += 1;
             CoreKind::Efficiency
@@ -303,6 +318,7 @@ pub fn detect_cpu_topology() -> CpuTopology {
             kind,
             ccd_index: ccd_idx,
             has_smt,
+            processor_group: group,
         });
     }
 
@@ -390,6 +406,7 @@ pub fn detect_cpu_topology() -> CpuTopology {
             kind: CoreKind::Performance,
             ccd_index: 0,
             has_smt: false,
+                processor_group: 0,
         })
         .collect();
     CpuTopology {
@@ -420,6 +437,7 @@ mod tests {
                 kind: CoreKind::Performance,
                 ccd_index: 0,
                 has_smt: true,
+                processor_group: 0,
             });
         }
         for e in 0..4 {
@@ -430,6 +448,7 @@ mod tests {
                 kind: CoreKind::Efficiency,
                 ccd_index: 0,
                 has_smt: false,
+                processor_group: 0,
             });
         }
         CpuTopology {
@@ -454,6 +473,7 @@ mod tests {
                 kind: CoreKind::Performance,
                 ccd_index: if i < 6 { 0 } else { 1 },
                 has_smt: true,
+                processor_group: 0,
             })
             .collect();
         CpuTopology {
