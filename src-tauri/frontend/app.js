@@ -1312,7 +1312,7 @@ invoke("splash_should_play").catch(() => false).then((play) => {
 
 
 // ───────────── Tweaks ─────────────
-const TW_CATS = ["Input", "Graphics", "System", "Power", "Network"]; const TW_EXTRA = ["Apps", "Risky"]; /* shown in the list, never counted in the score or applied by "recommended" */
+const TW_CATS = ["Input", "Graphics", "System", "Power", "Network"]; const TW_EXTRA = ["Apps", "Comfort", "Risky"]; /* shown in the list, never counted in the score or applied by "recommended" */
 let twFilter = "all";
 let twItems = [];
 

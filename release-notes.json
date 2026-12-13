@@ -1,7 +1,7 @@
 {
   "0.3.0": {
     "en": [
-      "New Tweaks page: 28 reversible Windows tweaks for gaming. Each one reads the real state of your PC, saves the original value first and restores it with one click. Administrator tweaks ask for UAC once per batch.",
+      "New Tweaks page: 108 reversible Windows tweaks for gaming. Each one reads the real state of your PC, saves the original value first and restores it with one click. Administrator tweaks ask for UAC once per batch.",
       "PC scan: Boostora reads your hardware (SSD or HDD, laptop or desktop, core count, Windows version) and skips tweaks that would not help or could hurt, telling you why. It also tells you when Windows undid one of your tweaks.",
       "Timer test: measures how long a 1 ms sleep really takes with each Windows timer setting and picks the best for your PC.",
       "DNS test: measures the real response time of popular DNS servers and only suggests a change when one is clearly faster. Your original DNS can be restored.",
@@ -20,7 +20,8 @@
       "OBS encoder optimiser: backs up the OBS profile, then lowers the GPU cost of NVENC recording and streaming (NVIDIA only, OBS must be closed).",
       "Deep debloat: 11 more official Windows settings (Copilot, Recall, Widgets, ads, web search in Start, activity history, Edge in background and more), each reversible.",
       "New charts: resource load over time after a game session, bars for the timer, DNS and cleanup results.",
-      "Fixed: the Game Mode extras (high-performance GPU, fullscreen optimisations, silence notifications) were saved in the profile but never applied when a game started."
+      "Fixed: the Game Mode extras (high-performance GPU, fullscreen optimisations, silence notifications) were saved in the profile but never applied when a game started.",
+      "More tweaks across privacy, services and comfort (Spotlight, telemetry, cloud clipboard, Sticky Keys, SmartScreen and more), launcher and browser cache cleanup, A/B benchmark, per-game auto profiles and settings export/import. Risky tweaks are grouped separately and never pre-selected. No FPS gain is promised: measure it on your own PC."
     ]
   },
   "0.2.5": {

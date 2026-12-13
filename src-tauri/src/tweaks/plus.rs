@@ -262,6 +262,142 @@ fn pset_no_cstates(_: &Hw) -> Vec<PSet> {
     vec![PSet { sub: SUB_PROCESSOR, setting: 0x5d76a2ca_e8c0_402f_a133_2158492d58ad, value: 1 }]
 }
 
+// ───────────── privacidade, serviços e conforto (terceira leva) ─────────────
+
+const CLOUD: &str = r"SOFTWARE\Policies\Microsoft\Windows\CloudContent";
+const EXPLORER_ADV: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+
+fn ops_spotlight() -> Vec<Op> {
+    vec![
+        op(Hive::Hklm, CLOUD, "DisableWindowsSpotlightFeatures", Val::Dword(1)),
+        op(Hive::Hklm, CLOUD, "DisableSoftLanding", Val::Dword(1)),
+    ]
+}
+fn ops_tailored() -> Vec<Op> {
+    vec![op(Hive::Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", Val::Dword(0))]
+}
+fn ops_cei() -> Vec<Op> {
+    vec![
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\SQMClient\Windows", "CEIPEnable", Val::Dword(0)),
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "AITEnable", Val::Dword(0)),
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "DisableInventory", Val::Dword(1)),
+    ]
+}
+fn ops_compat_assistant() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "DisablePCA", Val::Dword(1))]
+}
+fn ops_location() -> Vec<Op> {
+    vec![
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", "DisableLocation", Val::Dword(1)),
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", "DisableSensors", Val::Dword(1)),
+    ]
+}
+fn ops_speech() -> Vec<Op> {
+    vec![
+        op(Hive::Hkcu, r"Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy", "HasAccepted", Val::Dword(0)),
+        op(Hive::Hkcu, r"Software\Microsoft\InputPersonalization", "RestrictImplicitTextCollection", Val::Dword(1)),
+    ]
+}
+fn ops_cloud_clipboard() -> Vec<Op> {
+    vec![
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\System", "AllowCrossDeviceClipboard", Val::Dword(0)),
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\System", "AllowClipboardHistory", Val::Dword(0)),
+    ]
+}
+fn ops_shared_experiences() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\System", "EnableCdp", Val::Dword(0))]
+}
+fn ops_start_recommended() -> Vec<Op> {
+    vec![
+        op(Hive::Hkcu, EXPLORER_ADV, "Start_TrackDocs", Val::Dword(0)),
+        op(Hive::Hkcu, EXPLORER_ADV, "Start_IrisRecommendations", Val::Dword(0)),
+    ]
+}
+fn ops_quick_access() -> Vec<Op> {
+    vec![
+        op(Hive::Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Explorer", "ShowFrequent", Val::Dword(0)),
+        op(Hive::Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Explorer", "ShowRecent", Val::Dword(0)),
+    ]
+}
+fn ops_store_autoupdate() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\WindowsStore", "AutoDownload", Val::Dword(2))]
+}
+fn ops_driver_updates() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", "ExcludeWUDriversInQualityUpdate", Val::Dword(1))]
+}
+fn ops_restart_apps() -> Vec<Op> {
+    vec![op(Hive::Hkcu, r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon", "RestartApps", Val::Dword(0))]
+}
+fn ops_extra_services() -> Vec<Op> {
+    svc_off(&["Fax", "wisvc", "WMPNetworkSvc", "MapsBroker", "RetailDemo", "lfsvc"])
+}
+fn ops_browser_telemetry() -> Vec<Op> {
+    let mut out = Vec::new();
+    for (key, policy, name, val) in [
+        ("chrome", r"SOFTWARE\Policies\Google\Chrome", "MetricsReportingEnabled", 0),
+        ("edge", r"SOFTWARE\Policies\Microsoft\Edge", "MetricsReportingEnabled", 0),
+        ("brave", r"SOFTWARE\Policies\BraveSoftware\Brave", "MetricsReportingEnabled", 0),
+        ("firefox", r"SOFTWARE\Policies\Mozilla\Firefox", "DisableTelemetry", 1),
+    ] {
+        if TUNER_APPS.iter().any(|a| a.key == key && tuner_exe(a).is_some()) {
+            out.push(op(Hive::Hklm, policy, name, Val::Dword(val)));
+        }
+    }
+    out
+}
+fn ops_shutdown_fast() -> Vec<Op> {
+    vec![
+        op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control", "WaitToKillServiceTimeout", Val::Str("2000".into())),
+        op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\System", "ShutdownWarningDialogTimeout", Val::Dword(2)),
+    ]
+}
+fn ops_sticky_keys() -> Vec<Op> {
+    vec![
+        op(Hive::Hkcu, r"Control Panel\Accessibility\StickyKeys", "Flags", Val::Str("506".into())),
+        op(Hive::Hkcu, r"Control Panel\Accessibility\Keyboard Response", "Flags", Val::Str("122".into())),
+        op(Hive::Hkcu, r"Control Panel\Accessibility\ToggleKeys", "Flags", Val::Str("58".into())),
+    ]
+}
+fn ops_aero_shake() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "DisallowShaking", Val::Dword(1))]
+}
+fn ops_snap_assist() -> Vec<Op> {
+    vec![op(Hive::Hkcu, r"Control Panel\Desktop", "SnapAssist", Val::Str("0".into()))]
+}
+fn ops_transparency() -> Vec<Op> {
+    vec![op(Hive::Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", Val::Dword(0))]
+}
+fn ops_file_extensions() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "HideFileExt", Val::Dword(0))]
+}
+fn ops_hidden_files() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "Hidden", Val::Dword(1))]
+}
+fn ops_long_paths() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", Val::Dword(1))]
+}
+fn ops_taskbar_left() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "TaskbarAl", Val::Dword(0))]
+}
+fn ops_clock_seconds() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "ShowSecondsInSystemClock", Val::Dword(1))]
+}
+fn ops_hide_chat() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "TaskbarMn", Val::Dword(0))]
+}
+fn ops_open_this_pc() -> Vec<Op> {
+    vec![op(Hive::Hkcu, EXPLORER_ADV, "LaunchTo", Val::Dword(1))]
+}
+fn ops_classic_volume() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\MTCUVC", "EnableMtcUvc", Val::Dword(0))]
+}
+fn ops_hvci_off() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", Val::Dword(0))]
+}
+fn ops_smartscreen_off() -> Vec<Op> {
+    vec![op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\System", "EnableSmartScreen", Val::Dword(0))]
+}
+
 // ─────────────────────────────── regras ───────────────────────────────
 
 fn rule_ram16(h: &Hw) -> Option<&'static str> {
@@ -664,6 +800,36 @@ pub(super) fn defs() -> Vec<Def> {
         reg("browser_perf", "Browsers: no hardware acceleration or prefetch", "Chrome, Edge and Brave stop using the GPU to draw pages and stop pre-loading pages you may never open. Frees the graphics card for the game when a browser stays open next to it. Only for the browsers installed on this PC.", "Apps", true, false, false, no_rule, ops_browser_perf),
         cmd("pagefile_fixed", "Fixed pagefile (1.5x your RAM)", "Stops Windows resizing the pagefile, which can cause hitches when memory runs low. Needs free space on C: (the size of the file plus 10 GB). If anything fails, automatic management is restored. Needs a restart.", "System", true, no_rule, &PAGEFILE),
         cmdu("bloat_apps_off", "Remove pre-installed junk apps", "Removes Candy Crush, Solitaire, Weather, Get Started and the Teams chat app for your user. Turning the switch off registers them again from the Windows files; if that is not possible, reinstall from the Microsoft Store.", "Debloat", no_rule, &BLOAT),
+        reg("spotlight_off", "Turn off Windows Spotlight and lock-screen tips", "Stops Spotlight pictures, 'fun facts' and tips on the lock screen and in Windows.", "Debloat", true, false, false, no_rule, ops_spotlight),
+        reg("tailored_off", "No tailored experiences", "Windows stops using your diagnostic data to suggest tips and ads.", "Debloat", false, false, false, no_rule, ops_tailored),
+        reg("cei_off", "Turn off the Customer Experience programme", "Sets the policies for CEIP, application telemetry and program inventory. Less background data sent to Microsoft.", "Debloat", true, false, false, no_rule, ops_cei),
+        reg("compat_assistant_off", "Turn off the Program Compatibility Assistant", "Stops the pop-up that appears after a program crashes or installs.", "Debloat", true, false, false, no_rule, ops_compat_assistant),
+        reg("location_off", "Turn off location and sensors", "System-wide policy: apps cannot read the PC's location or sensors. Maps and weather lose automatic location.", "Debloat", true, false, false, no_rule, ops_location),
+        reg("speech_off", "Turn off online speech and typing collection", "Stops sending voice and typing samples to Microsoft to improve recognition.", "Debloat", false, false, false, no_rule, ops_speech),
+        reg("cloud_clipboard_off", "Turn off the cloud clipboard", "The clipboard stops syncing across your devices and keeping a history (Win+V).", "Debloat", true, false, false, no_rule, ops_cloud_clipboard),
+        reg("shared_experiences_off", "Turn off shared experiences between devices", "Stops the Connected Devices Platform that shares tasks between your PC and phone.", "Debloat", true, false, false, no_rule, ops_shared_experiences),
+        reg("start_recommended_off", "Start menu without recommendations", "The Start menu stops showing recently opened files and suggested apps.", "Debloat", false, false, false, no_rule, ops_start_recommended),
+        reg("quick_access_off", "Explorer without recent and frequent files", "File Explorer stops listing the files and folders you used recently.", "Debloat", false, false, false, no_rule, ops_quick_access),
+        reg("store_autoupdate_off", "Microsoft Store: no automatic app updates", "Store apps stop updating in the background while you play. Update them by hand when you want.", "Debloat", true, false, false, no_rule, ops_store_autoupdate),
+        reg("driver_updates_excluded", "Windows Update does not install drivers", "Keeps Windows Update from replacing your graphics driver with an older one. Update drivers from the maker's site instead.", "System", true, false, false, no_rule, ops_driver_updates),
+        reg("restart_apps_off", "Do not reopen apps after a restart", "Windows stops relaunching the apps you had open when you restart.", "Debloat", false, false, false, no_rule, ops_restart_apps),
+        reg("extra_services_off", "Turn off services you do not use", "Fax, Windows Insider, media sharing, downloaded maps, retail demo and geolocation services are set to disabled. Only the ones that exist on this PC.", "System", true, true, false, no_rule, ops_extra_services),
+        reg("browser_telemetry_off", "Browsers: no usage statistics", "Chrome, Edge, Brave and Firefox stop sending usage statistics. Only for the browsers installed on this PC.", "Debloat", true, false, false, no_rule, ops_browser_telemetry),
+        reg("shutdown_fast", "Faster shutdown", "Windows waits 2 seconds instead of 5 for services to stop at shutdown. A service that needs longer may be cut off.", "System", true, true, false, no_rule, ops_shutdown_fast),
+        reg("sticky_keys_off", "No Sticky Keys pop-up in games", "Turns off the shortcut that opens the Sticky Keys window when you press Shift five times in a game.", "Input", false, false, false, no_rule, ops_sticky_keys),
+        reg("aero_shake_off", "Turn off Aero Shake", "Shaking a window no longer minimises all the others.", "Comfort", false, false, false, no_rule, ops_aero_shake),
+        reg("snap_assist_off", "Turn off Snap suggestions", "No list of windows to fill the rest of the screen after you snap one.", "Comfort", false, false, false, no_rule, ops_snap_assist),
+        reg("transparency_off", "Turn off transparency effects", "Windows and the taskbar stop using the blur effect. A little less GPU work on the desktop.", "Graphics", false, false, false, no_rule, ops_transparency),
+        reg("file_extensions_on", "Show file extensions", "Explorer shows .exe, .zip and so on, which makes disguised files easier to spot.", "Comfort", false, false, false, no_rule, ops_file_extensions),
+        reg("hidden_files_on", "Show hidden files", "Explorer shows hidden files and folders.", "Comfort", false, false, false, no_rule, ops_hidden_files),
+        reg("long_paths_on", "Allow long file paths", "Lifts the 260-character path limit for apps that support it. Useful for mods and game tools.", "Comfort", true, false, false, no_rule, ops_long_paths),
+        reg("taskbar_left", "Taskbar icons on the left", "Moves the Windows 11 taskbar icons back to the left edge.", "Comfort", false, false, false, no_rule, ops_taskbar_left),
+        reg("clock_seconds_on", "Show seconds on the clock", "The taskbar clock shows seconds.", "Comfort", false, false, false, no_rule, ops_clock_seconds),
+        reg("hide_chat_icon", "Hide the Chat icon in the taskbar", "Removes the Teams chat button from the taskbar.", "Comfort", false, false, false, no_rule, ops_hide_chat),
+        reg("explorer_this_pc", "Open Explorer on This PC", "File Explorer starts on This PC instead of Home.", "Comfort", false, false, false, no_rule, ops_open_this_pc),
+        reg("classic_volume_mixer", "Classic volume control", "Brings back the older volume pop-up instead of the modern one.", "Comfort", true, false, false, no_rule, ops_classic_volume),
+        reg("hvci_off", "Turn off Memory Integrity (HVCI)", "Turns off the hypervisor-protected code integrity. Gets back a little CPU in some games and lowers protection against kernel malware. Needs a restart.", "Risky", true, true, false, no_rule, ops_hvci_off),
+        reg("smartscreen_off", "Turn off SmartScreen", "Windows stops checking downloaded programs against Microsoft's reputation list, so a dangerous download is no longer flagged. Only if you know what you run.", "Risky", true, false, false, no_rule, ops_smartscreen_off),
         reg("prio_obs", "High priority for OBS", "Gives OBS and Streamlabs OBS high CPU priority so the encoder does not drop frames when the game uses the CPU.", "Apps", true, false, false, no_rule, ops_prio_obs),
         reg("prio_video", "High priority for video editors", "High CPU priority for Premiere Pro, After Effects, DaVinci Resolve and Media Encoder. Cuts render time.", "Apps", true, false, false, no_rule, ops_prio_video),
         reg("prio_design", "High priority for design apps", "High CPU priority for Photoshop, Illustrator, Lightroom and Figma.", "Apps", true, false, false, no_rule, ops_prio_design),
@@ -748,5 +914,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Aplica e reverte no registo REAL do utilizador os tweaks sem admin. Corre com `--ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn real_roundtrip_new_user_tweaks() {
+        let base = std::env::temp_dir().join("boostora_plus_real_test");
+        let _ = std::fs::remove_dir_all(&base);
+        let ids = [
+            "tailored_off", "speech_off", "start_recommended_off", "quick_access_off", "restart_apps_off", "sticky_keys_off",
+            "aero_shake_off", "snap_assist_off", "transparency_off", "file_extensions_on", "hidden_files_on", "taskbar_left",
+            "clock_seconds_on", "hide_chat_icon", "explorer_this_pc",
+        ];
+        let snap = |id: &str| -> String {
+            let i = list(&base).into_iter().find(|i| i.id == id).unwrap();
+            format!("{}|{}|{}", i.state, i.ok_count, i.detail)
+        };
+        let before: Vec<String> = ids.iter().map(|i| snap(i)).collect();
+        let ids_s: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        let res = run(&base, "apply", &ids_s).unwrap();
+        for r in &res {
+            println!("apply {} ok={} {}", r.id, r.ok, r.message);
+            assert!(r.ok, "{} failed: {}", r.id, r.message);
+        }
+        for id in ids {
+            let i = list(&base).into_iter().find(|i| i.id == id).unwrap();
+            println!("after apply {id}: {} {}/{}", i.state, i.ok_count, i.total);
+            assert_eq!(i.state, "on", "{id}");
+        }
+        let res = run(&base, "revert", &ids_s).unwrap();
+        for r in &res {
+            assert!(r.ok, "revert {} failed: {}", r.id, r.message);
+        }
+        let after: Vec<String> = ids.iter().map(|i| snap(i)).collect();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(before, after);
     }
 }
