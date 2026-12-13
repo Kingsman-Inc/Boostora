@@ -20,6 +20,10 @@ pub struct GpuStats {
     pub mem_clock_mhz: Option<u32>,
     /// Shader / CUDA core count (NVIDIA only, newer drivers).
     pub cores: Option<u32>,
+    /// GPU temperature in °C (NVIDIA only; None when no sensor is readable).
+    pub temp_c: Option<u32>,
+    /// Board power draw in watts (NVIDIA only).
+    pub power_w: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -33,6 +37,8 @@ pub struct HwStats {
     /// Memory data rate in MT/s as reported by SMBIOS (configured speed when available).
     pub ram_mts: Option<u32>,
     pub ram_modules: u32,
+    /// Fastest speed the installed modules are rated for (SMBIOS), when it is higher than they run at.
+    pub ram_rated_mts: Option<u32>,
     pub gpus: Vec<GpuStats>,
 }
 
@@ -80,7 +86,7 @@ mod win {
 
     struct Cached {
         pdh: Option<Pdh>,
-        ram: (Option<String>, Option<u32>, u32),
+        ram: (Option<String>, Option<u32>, u32, Option<u32>),
         adapters: Vec<(String, String, u64, String)>, // name, vendor, vram MB, luid key
         nvml: Option<Nvml>,
     }
@@ -108,6 +114,7 @@ mod win {
         out.ram_type = c.ram.0.clone();
         out.ram_mts = c.ram.1;
         out.ram_modules = c.ram.2;
+        out.ram_rated_mts = c.ram.3.filter(|r| c.ram.1.map_or(false, |cur| *r as f64 >= cur as f64 * 1.1));
 
         // CPU load from GetSystemTimes (idle / kernel / user deltas).
         let (idle, kernel, user) = system_times();
@@ -331,22 +338,22 @@ mod win {
 
     // ---- SMBIOS (RAM type and speed) -------------------------------------------------------
 
-    fn read_smbios_memory() -> (Option<String>, Option<u32>, u32) {
+    fn read_smbios_memory() -> (Option<String>, Option<u32>, u32, Option<u32>) {
         const RSMB: u32 = 0x5253_4D42; // 'RSMB'
         let sig = FIRMWARE_TABLE_PROVIDER(RSMB);
         let len = unsafe { GetSystemFirmwareTable(sig, 0, None) } as usize;
         if len < 8 {
-            return (None, None, 0);
+            return (None, None, 0, None);
         }
         let mut buf = vec![0u8; len];
         let got = unsafe { GetSystemFirmwareTable(sig, 0, Some(&mut buf)) } as usize;
         if got < 8 {
-            return (None, None, 0);
+            return (None, None, 0, None);
         }
         let table_len = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]) as usize;
         let data = &buf[8..(8 + table_len).min(got)];
         let mut off = 0usize;
-        let (mut ty, mut speed, mut modules) = (None, None, 0u32);
+        let (mut ty, mut speed, mut modules, mut rated_max) = (None, None, 0u32, None::<u32>);
         while off + 4 <= data.len() {
             let t = data[off];
             let l = data[off + 1] as usize;
@@ -377,6 +384,9 @@ mod win {
                     } else {
                         0
                     };
+                    if rated > 0 && rated_max.map_or(true, |m| rated > m) {
+                        rated_max = Some(rated);
+                    }
                     let s = if configured > 0 { configured } else { rated };
                     if s > 0 && speed.map_or(true, |p| s < p) {
                         speed = Some(s); // slowest populated module sets the real speed
@@ -393,7 +403,7 @@ mod win {
             }
             off = p + 2;
         }
-        (ty, speed, modules)
+        (ty, speed, modules, rated_max)
     }
 
     // ---- NVIDIA (optional, only when the driver already provides nvml.dll) ------------------
@@ -403,6 +413,8 @@ mod win {
         device: NvmlHandle,
         clock: unsafe extern "C" fn(NvmlHandle, u32, *mut u32) -> i32,
         cores: Option<unsafe extern "C" fn(NvmlHandle, *mut u32) -> i32>,
+        temp: Option<unsafe extern "C" fn(NvmlHandle, u32, *mut u32) -> i32>,
+        power: Option<unsafe extern "C" fn(NvmlHandle, *mut u32) -> i32>,
     }
     unsafe impl Send for Nvml {}
 
@@ -414,6 +426,8 @@ mod win {
                 let get = GetProcAddress(lib, windows::core::s!("nvmlDeviceGetHandleByIndex_v2"))?;
                 let clock = GetProcAddress(lib, windows::core::s!("nvmlDeviceGetClockInfo"))?;
                 let cores = GetProcAddress(lib, windows::core::s!("nvmlDeviceGetNumGpuCores"));
+                let temp = GetProcAddress(lib, windows::core::s!("nvmlDeviceGetTemperature"));
+                let power = GetProcAddress(lib, windows::core::s!("nvmlDeviceGetPowerUsage"));
                 let init: unsafe extern "C" fn() -> i32 = std::mem::transmute(init);
                 if init() != 0 {
                     return None;
@@ -427,6 +441,8 @@ mod win {
                     device: dev,
                     clock: std::mem::transmute(clock),
                     cores: cores.map(|c| std::mem::transmute(c)),
+                    temp: temp.map(|c| std::mem::transmute(c)),
+                    power: power.map(|c| std::mem::transmute(c)),
                 })
             }
         }
@@ -440,6 +456,18 @@ mod win {
                 let mut m: u32 = 0;
                 if (self.clock)(self.device, 2, &mut m) == 0 && m > 0 {
                     g.mem_clock_mhz = Some(m);
+                }
+                if let Some(t) = self.temp {
+                    let mut c: u32 = 0;
+                    if t(self.device, 0, &mut c) == 0 && c > 0 && c < 150 {
+                        g.temp_c = Some(c);
+                    }
+                }
+                if let Some(p) = self.power {
+                    let mut mw: u32 = 0;
+                    if p(self.device, &mut mw) == 0 && mw > 0 {
+                        g.power_w = Some((mw as f64 / 100.0).round() / 10.0);
+                    }
                 }
                 if let Some(c) = self.cores {
                     let mut n: u32 = 0;

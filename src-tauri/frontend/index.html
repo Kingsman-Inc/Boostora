@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Boostora — Game Booster</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="brand.css" />
   </head>
   <body>
     <div class="splash" id="splash" aria-hidden="true">
@@ -77,17 +78,48 @@
     <div class="workspace on-boost" id="workspace">
       <aside class="sidebar" aria-label="Sidebar">
         <div class="sb-section">
-          <div class="sb-label">MAIN</div>
+          <div class="sb-label">PLAY</div>
           <nav class="sb-nav" aria-label="Main">
             <button class="sb-item" aria-current="page" data-tab="boost" title="Dashboard" aria-label="Dashboard">
               <svg width="17" height="17" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg>
               <span class="sb-text">Dashboard</span>
+            </button>
+            <button class="sb-item" data-modal="modes" title="Modes" aria-label="Modes">
+              <svg width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+              <span class="sb-text">Modes</span>
+              <span class="sb-badge" id="nav-mode" hidden></span>
+            </button>
+            <button class="sb-item" data-modal="bench" title="Benchmark" aria-label="Benchmark">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
+              <span class="sb-text">Benchmark</span>
             </button>
             <button class="sb-item" data-tab="profiles" title="Game Profiles" aria-label="Game Profiles">
               <svg width="17" height="17" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h6M7 16h8" /></svg>
               <span class="sb-text">Game Profiles</span>
               <span class="sb-badge" id="nav-profile-count">0</span>
             </button>
+          </nav>
+          <div class="sb-label">TUNE</div>
+          <nav class="sb-nav" aria-label="Windows">
+            <button class="sb-item" data-tab="tweaks" title="Tweaks" aria-label="Tweaks">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" /></svg>
+              <span class="sb-text">Tweaks</span>
+            </button>
+            <button class="sb-item" data-tab="latency" title="Latency &amp; network" aria-label="Latency &amp; network">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
+              <span class="sb-text">Latency &amp; network</span>
+            </button>
+            <button class="sb-item" data-tab="cleanup" title="Cleanup" aria-label="Cleanup">
+              <svg width="17" height="17" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>
+              <span class="sb-text">Cleanup</span>
+            </button>
+            <button class="sb-item" data-tab="apps" title="Apps" aria-label="Apps">
+              <svg width="17" height="17" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>
+              <span class="sb-text">Apps</span>
+            </button>
+          </nav>
+          <div class="sb-label">SYSTEM</div>
+          <nav class="sb-nav" aria-label="System">
             <button class="sb-item" data-tab="processes" title="Processes" aria-label="Processes">
               <svg width="17" height="17" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
               <span class="sb-text">Processes</span>
@@ -128,6 +160,10 @@
           <section class="page active" id="page-boost">
             <div class="stage">
               <div class="stage-main" id="stage-hero">
+                <div class="core" id="core" role="img" aria-label="Boost score">
+                  <svg viewBox="0 0 200 200" id="core-svg" aria-hidden="true"><circle class="ring-in" cx="100" cy="100" r="64" /></svg>
+                  <div class="core-center"><div class="core-score"><span id="core-num">0</span><small>%</small></div><div class="core-label">BOOST SCORE</div><div class="core-mode" id="core-mode" hidden></div></div>
+                </div>
                 <div class="hero-copy">
                   <span class="kicker state" id="hero-kicker">ZERO-OVERHEAD ENGINE • READY</span>
                   <h1 id="hero-title">Ready to play</h1>
@@ -143,6 +179,7 @@
                     <button class="btn lg" id="btn-restore-defaults">Restore Defaults</button>
                     <button class="btn lg" id="btn-save-auto" hidden>Save as profile</button>
                   </div>
+                  <div class="mode-chips" id="mode-chips" role="group" aria-label="Quick mode"></div>
                   <div class="hero-foot">
                     <div class="stage-top-tags">
                       <span class="tag ok" id="tag-ac" title="Uses only official Windows APIs and never reads or writes game memory. Kernel anti-cheats may still refuse or flag changes to a protected process.">Anti-cheat: low risk</span>
@@ -232,6 +269,11 @@
               </div>
             </div>
 
+            <div class="shelf" id="foryou">
+              <div class="shelf-head"><div><h2>Next steps</h2><p class="note" id="foryou-sub">What would help your PC most right now.</p></div></div>
+              <div class="insights" id="insights"></div>
+            </div>
+
             <!-- INTERACTIVE CPU TOPOLOGY + LIVE SLIDER PREVIEW -->
             <div class="shelf">
               <div class="shelf-head">
@@ -285,6 +327,19 @@
                     <label class="field"><span>Graphics Engine</span><input type="text" id="field-engine" class="input" /></label>
                   </div>
 
+                  <div class="field">
+                    <span>Preset</span>
+                    <div class="btn-row">
+                      <select id="field-preset" class="input" aria-label="Preset">
+                        <option value="balanced">Balanced</option>
+                        <option value="competitive">Competitive</option>
+                        <option value="extreme">Extreme</option>
+                        <option value="streaming">Streaming</option>
+                      </select>
+                      <button class="btn sm" id="btn-apply-preset" type="button">Apply preset</button>
+                    </div>
+                    <span class="note" id="preset-desc"></span>
+                  </div>
                   <!-- INTERACTIVE SLIDERS -->
                   <div class="slider-box">
                     <div class="slider-head">
@@ -354,12 +409,31 @@
                       <span class="pill-switch"><input type="checkbox" id="chk-power" /><i></i></span>
                     </label>
                     <label class="toggle-tile">
+                      <div><strong>High-performance GPU for this game</strong><span>Applies the next time the game starts</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-gpu-pref" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Exclusive fullscreen</strong><span>Turns off fullscreen optimisations for this game</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-fso" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Silence notifications</strong><span>Restored when the game closes</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-notif" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
                       <div><strong>Isolate Background Apps</strong><span>Moves Discord/browsers to E-Cores</span></div>
                       <span class="pill-switch"><input type="checkbox" id="chk-bg-isolate" /><i></i></span>
                     </label>
                     <label class="toggle-tile">
                       <div><strong>Smart Background Manager</strong><span>Moves any app using CPU to E-Cores, efficiency mode</span></div>
                       <span class="pill-switch"><input type="checkbox" id="chk-bg-dynamic" /><i></i></span>
+                    </label>
+                    <label class="toggle-tile">
+                      <div><strong>Freeze background apps</strong><span>Pauses the apps listed below while you play, resumes them when the game closes</span></div>
+                      <span class="pill-switch"><input type="checkbox" id="chk-freeze" /><i></i></span>
+                    </label>
+                    <label class="field" style="grid-column:1/-1"><span>Apps to freeze (comma separated, e.g. chrome.exe, spotify.exe). Do not add voice chat such as Discord.</span>
+                      <input class="input" id="field-freeze" placeholder="chrome.exe, msedge.exe" />
                     </label>
                   </div>
                 </div>
@@ -390,6 +464,108 @@
           </section>
 
           <!-- 4. ADVANCED LAB -->
+          <section class="page" id="page-tweaks">
+            <div class="head">
+              <div><span class="kicker">WINDOWS FOR GAMING</span><h1>Tweaks</h1></div>
+              <div class="btn-row">
+                <button class="btn primary" id="tw-apply-rec">Apply recommended</button>
+                <button class="btn danger" id="tw-restore-all">Restore all</button>
+              </div>
+            </div>
+            <p class="note" id="tw-admin-note">Every change is saved first and can be restored with one click.</p>
+            <div class="panel" id="tw-scan" style="margin-bottom:6px">
+              <div class="panel-head"><div><h2>Your PC</h2><p class="note" id="tw-scan-sum"></p></div></div>
+              <div class="tw-tags" id="tw-scan-chips"></div>
+            </div>
+            <div class="panel" id="tw-bios" hidden style="margin-bottom:6px">
+              <div class="panel-head"><div><h2>BIOS check</h2><p class="note" id="tw-bios-msg"></p></div></div>
+              <ol class="note" style="margin:0 0 0 18px">
+                <li>Restart and press Del or F2 to enter the BIOS.</li>
+                <li>Find XMP, EXPO or DOCP (often under OC, Extreme Tweaker or AI Tweaker).</li>
+                <li>Enable profile 1, then save and exit (F10).</li>
+              </ol>
+            </div>
+            <div class="tw-top">
+              <div class="panel tw-scorebox" id="tw-score">
+                <div id="tw-ring" class="tw-ring" role="img" aria-label="Optimisation score"></div>
+                <div><h2>Optimisation score</h2><p class="note" id="tw-score-txt"></p></div>
+              </div>
+              <div class="panel" id="pp-panel">
+                <div class="panel-head"><div><h2>Boostora power plan</h2><p class="note">A separate plan made for gaming. Your own plan is left untouched and comes back when you restore.</p></div></div>
+                <div id="pp-out"></div>
+              </div>
+            </div>
+            <div class="panel" id="nv-panel" style="margin-bottom:6px">
+              <div class="panel-head"><div><h2>NVIDIA driver profile</h2><p class="note" id="nv-sum">Settings of the NVIDIA Control Panel, applied to every game. No administrator needed.</p></div></div>
+              <div id="nv-out"></div>
+            </div>
+            <div class="chip-row" id="tw-filters" role="group" aria-label="Filter tweaks" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"></div>
+            <div id="tw-list"></div>
+          </section>
+
+          <section class="page" id="page-latency">
+            <div class="head">
+              <div><span class="kicker">LATENCY</span><h1>Latency &amp; network</h1></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Timer test</h2><p class="note">Measures how long a 1 ms sleep really takes with each Windows timer setting and picks the best one for this PC.</p></div><button class="btn sm primary" id="tm-run">Run test</button></div>
+              <div id="tm-out"></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>DNS</h2><p class="note">Tests the real response time of popular DNS servers. It only suggests a change if one is clearly faster.</p></div><button class="btn sm primary" id="dns-run">Test DNS speed</button></div>
+              <div id="dns-out"></div>
+            </div>
+          </section>
+
+          <section class="page" id="page-cleanup">
+            <div class="head">
+              <div><span class="kicker">CLEANUP</span><h1>Cleanup</h1></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Disk cleanup</h2><p class="note">Removes temporary files, crash dumps and caches. Files changed in the last hour are kept.</p></div><button class="btn sm primary" id="cl-scan">Scan</button></div>
+              <div id="cl-out"></div>
+              <div class="tw-su" style="margin-top:8px">
+                <strong>Auto clean</strong><code id="ac-last"></code>
+                <select id="ac-interval" class="input sm-input" aria-label="Interval">
+                  <option value="30">30 min</option><option value="60">1 h</option><option value="180">3 h</option><option value="360">6 h</option><option value="1440">24 h</option>
+                </select>
+                <label class="pill-switch"><input type="checkbox" id="ac-enabled" aria-label="Auto clean" /><i></i></label>
+              </div>
+              <p class="note">Runs in the background, never while a game is running, and never asks for Administrator.</p>
+            </div>
+
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Quick actions</h2><p class="note">One-off actions: they free space or memory but do not change settings.</p></div></div>
+              <div id="tw-list-cleanup"></div>
+            </div>
+          </section>
+
+          <section class="page" id="page-apps">
+            <div class="head">
+              <div><span class="kicker">APPS</span><h1>Apps</h1></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>App Tuner</h2><p class="note">Per-app Windows settings for the apps found on this PC. On laptops with two GPUs, the high-performance GPU makes apps like OBS use the dedicated card.</p></div></div>
+              <div id="at-out"></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Startup programs</h2><p class="note">Turn off the ones you do not need so Windows starts faster.</p></div></div>
+              <div id="tw-startup"></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Pre-installed apps</h2><p class="note">Removes apps from your account that most people never use. Create a restore point first. You can reinstall them from the Microsoft Store.</p></div><button class="btn sm primary" id="db-scan">Find apps</button></div>
+              <div id="db-out"></div>
+            </div>
+            <div class="panel" id="obs-panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>OBS encoder</h2><p class="note">Makes recording and streaming ask less of your GPU while you play. Backs up the OBS profile first and needs OBS closed.</p></div></div>
+              <div id="obs-out"></div>
+            </div>
+            <div class="panel" id="db-deep" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Deep debloat</h2><p class="note">Windows features that run in the background or show ads. Each one uses an official Windows setting and can be undone.</p></div><button class="btn sm primary" id="db-apply-rec">Apply recommended</button></div>
+              <div id="tw-list-debloat"></div>
+            </div>
+          </section>
+
           <section class="page" id="page-advanced">
             <div class="head">
               <div><span class="kicker">POWER-USER LAB</span><h1>Advanced Settings</h1></div>
@@ -510,6 +686,10 @@
                 <button class="btn" id="btn-load-sample">Load Sample</button>
                 <button class="btn" id="btn-analyze-session">Analyze Last Session</button>
               </div>
+            </div>
+            <div class="panel" id="bn-panel" style="margin-bottom:14px">
+              <div class="panel-head"><div><h2>Last session: what limited your game?</h2><p class="note">Measured from CPU, GPU, VRAM and RAM load while you played. It shows where the limit is, not your FPS.</p></div></div>
+              <div id="bn-out"><p class="note">No session measured yet. Play for at least a minute with Boostora running.</p></div>
             </div>
             <div class="panel form-stack" id="ai-local">
               <h2>Local AI (Ollama)</h2>
@@ -681,6 +861,12 @@
                 </label>
               </div>
               <div><button class="btn" id="btn-move-overlay" type="button">Move overlay…</button></div>
+              <div class="ov-pick">
+                <h3>Show in the overlay</h3>
+                <p class="note">Pick what appears over the game. The overlay has at most two lines.</p>
+                <div class="ov-chips" id="ov-items" role="group" aria-label="Overlay items"></div>
+                <div class="ov-pick-actions"><button class="btn" id="ov-items-all" type="button">Show all</button><button class="btn" id="ov-items-min" type="button">Only FPS</button></div>
+              </div>
             </div>
 
             <div class="panel form-stack">
@@ -735,6 +921,31 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script type="module" src="app.js"></script>
+    <div class="dlg" id="modal-modes" hidden role="dialog" aria-modal="true" aria-labelledby="modal-modes-title">
+      <div class="dlg-backdrop" data-close></div>
+      <div class="dlg-card">
+        <header class="dlg-head">
+          <div><span class="kicker">YOUR PC, YOUR WAY</span><h2 id="modal-modes-title">Choose a mode</h2></div>
+          <button class="dlg-x" data-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </header>
+        <p class="note">Pick how you use this PC. Boostora applies the right mix of Windows tweaks, power plan and graphics driver settings for it, skips what does not suit your hardware, and can undo everything.</p>
+        <div class="mode-grid" id="mode-grid" role="radiogroup" aria-label="Usage mode"></div>
+        <div class="mode-detail" id="mode-detail" hidden></div>
+        <div class="auto-box" id="auto-box"></div>
+        <div class="auto-box" id="share-box"></div>
+        <footer class="dlg-foot"><button class="btn danger" id="mode-off" hidden>Leave this mode</button></footer>
+      </div>
+    </div>
+    <div class="dlg" id="modal-bench" hidden role="dialog" aria-modal="true" aria-labelledby="modal-bench-title">
+    <div class="dlg-backdrop" data-bench-close></div>
+    <div class="dlg-card">
+      <header class="dlg-head">
+        <div><span class="kicker">PROOF, NOT PROMISES</span><h2 id="modal-bench-title">Benchmark: with and without Boostora</h2></div>
+        <button class="dlg-x" data-bench-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </header>
+      <div id="bench-body"></div>
+    </div>
+  </div>
+  <script type="module" src="app.js"></script>
   </body>
 </html>

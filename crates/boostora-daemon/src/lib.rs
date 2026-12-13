@@ -4,6 +4,8 @@ pub mod ipc_server;
 pub mod process_manager;
 pub mod profile_loader;
 pub mod rollback;
+pub mod freezer;
+pub mod session_extras;
 pub mod smart;
 pub mod system_tweaks;
 
@@ -29,6 +31,8 @@ use crate::process_manager::{
     RunningProcess, BELOW_NORMAL_PRIORITY_CLASS_RAW,
 };
 use crate::ifeo::IfeoStore;
+use crate::freezer::Freezer;
+use crate::session_extras::SessionExtras;
 use crate::profile_loader::ProfileRepository;
 use boostora_common::anticheat;
 use crate::rollback::{execute_rollback_with, ProcessOriginalState, RollbackStore, SystemStateBackup};
@@ -46,6 +50,8 @@ pub struct DaemonState {
     pub profile_repo: ProfileRepository,
     pub rollback_store: RollbackStore,
     pub ifeo_store: IfeoStore,
+    pub extras: SessionExtras,
+    pub freezer: Freezer,
     pub last_session_path: PathBuf,
     pub active_session: Option<ActiveSessionInfo>,
     pub active_backup: Option<SystemStateBackup>,
@@ -60,6 +66,8 @@ pub struct DaemonState {
     priority_reapplied: u32,
     /// Deteção automática de jogos sem perfil (guardada em `daemon_settings.json`).
     pub auto_detect: bool,
+    /// Benchmark pause (in memory only): no sessions start until this instant.
+    bench_pause_until: Option<Instant>,
     pub isolate_all: bool,
     all_moved: HashSet<u32>,
     settings_path: PathBuf,
@@ -89,6 +97,8 @@ impl DaemonState {
             profile_repo,
             rollback_store,
             ifeo_store: IfeoStore::new(base_dir.join("ifeo_applied.json")),
+            extras: SessionExtras::new(base_dir.clone()),
+            freezer: Freezer::new(base_dir.clone()),
             last_session_path,
             active_session: None,
             active_backup: None,
@@ -102,6 +112,7 @@ impl DaemonState {
             affinity_reapplied: 0,
             priority_reapplied: 0,
             auto_detect: read_bool_setting(&base_dir.join("daemon_settings.json"), "auto_detect"),
+            bench_pause_until: None,
             isolate_all: read_bool_setting(&base_dir.join("daemon_settings.json"), "isolate_all"),
             all_moved: HashSet::new(),
             settings_path: base_dir.join("daemon_settings.json"),
@@ -132,6 +143,11 @@ impl DaemonState {
                 state.profile_repo.dir().display()
             ),
         );
+
+        // Notificações silenciadas por uma sessão que não chegou a acabar voltam ao normal.
+        let _ = state.extras.end_session();
+        // Apps congeladas por uma sessão que não chegou a acabar voltam a correr.
+        let _ = state.freezer.resume_all();
 
         // Crash recovery: if a previous run terminated unexpectedly while a game was active,
         // restore the system immediately from state_backup.json.
@@ -237,6 +253,10 @@ impl DaemonState {
             return;
         }
 
+        // Benchmark baseline: do not start anything while paused.
+        if self.bench_pause_until.is_some_and(|t| Instant::now() < t) {
+            return;
+        }
         // No active session: scan for any enabled game profile executable.
         for proc_info in &processes {
             if let Some(profile) =
@@ -666,6 +686,17 @@ impl DaemonState {
 
         // 3. Record and apply Game CPU affinity + Priority (unless protected by anti-cheat).
         let game_path = get_process_image_path(game_proc.pid);
+        for line in self.extras.begin(&profile.session, game_path.as_deref()) {
+            self.push_log(LogLevel::Ok, line);
+        }
+        let mut frozen_count = 0usize;
+        if profile.background.freeze_background && !profile.background.freeze_processes.is_empty() {
+            let frozen = self.freezer.freeze(&profile.background.freeze_processes, game_proc.pid, all_processes);
+            frozen_count = frozen.len();
+            if !frozen.is_empty() {
+                self.push_log(LogLevel::Ok, format!("Frozen while you play: {} (they resume when the game closes).", frozen.join(", ")));
+            }
+        }
         let detected = anticheat::detect(
             &game_proc.exe_name,
             game_path.as_deref().map(std::path::Path::new),
@@ -819,6 +850,8 @@ impl DaemonState {
             protected,
             anti_cheat: detected,
             auto_profile: self.auto_profile.as_ref().is_some_and(|a| a.meta.id == profile.meta.id),
+            frozen_count,
+            notifications_silenced: profile.session.silence_notifications,
         });
 
         // 4. Push background processes to remaining cores / E-Cores.
@@ -940,6 +973,11 @@ impl DaemonState {
             );
         }
 
+        let _ = self.extras.end_session();
+        let resumed = self.freezer.resume_all();
+        if resumed > 0 {
+            self.push_log(LogLevel::Ok, format!("{resumed} frozen app(s) resumed."));
+        }
         let restored = self.restore_all_defaults();
         self.push_log(
             LogLevel::Ok,
@@ -1097,6 +1135,8 @@ pub fn handle_ipc_request(state: &Arc<Mutex<DaemonState>>, req: IpcRequest) -> I
             let mut guard = state.lock().unwrap();
             let mut count = guard.restore_all_defaults();
             count += guard.ifeo_store.clear_all();
+            count += guard.extras.clear_all();
+            count += guard.freezer.resume_all();
             guard.push_log(
                 LogLevel::Ok,
                 format!("Manual restore run by the user ({count} items restored)."),
@@ -1112,6 +1152,8 @@ pub fn handle_ipc_request(state: &Arc<Mutex<DaemonState>>, req: IpcRequest) -> I
             let mut guard = state.lock().unwrap();
             let mut count = guard.restore_all_defaults();
             count += guard.ifeo_store.clear_all();
+            count += guard.extras.clear_all();
+            count += guard.freezer.resume_all();
             guard.push_log(LogLevel::Info, format!("Shutting down for an update ({count} changes reverted)."));
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(400));
@@ -1129,6 +1171,19 @@ pub fn handle_ipc_request(state: &Arc<Mutex<DaemonState>>, req: IpcRequest) -> I
             );
             guard.push_log(LogLevel::Info, msg.clone());
             IpcResponse::Restored { restored_count: 0, message: msg }
+        }
+        IpcRequest::SetPaused { paused } => {
+            let mut guard = state.lock().unwrap();
+            if paused {
+                guard.bench_pause_until = Some(Instant::now() + std::time::Duration::from_secs(600));
+                if guard.active_session.is_some() {
+                    guard.finish_active_session();
+                }
+            } else {
+                guard.bench_pause_until = None;
+            }
+            guard.push_log(LogLevel::Info, if paused { "Boostora paused for a benchmark." } else { "Boostora resumed after a benchmark." });
+            IpcResponse::Restored { restored_count: 0, message: String::new() }
         }
         IpcRequest::SetAutoDetect { enabled } => {
             let mut guard = state.lock().unwrap();
@@ -1184,6 +1239,10 @@ high_performance_power_plan = false
 
 [background]
 isolate_background_apps = false
+
+# Os testes não devem deixar preferências de GPU no registo real do utilizador.
+[session]
+gpu_high_performance = false
 "#;
 
     #[test]

@@ -2,12 +2,13 @@
    Visual style copied from the CodeNext Launcher FPS HUD (overlay.rs):
    bg #111115 @ ~83%, 1.2px border #A5B4FC @ 22%, radius 10, Segoe UI. */
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
-.ov { margin: 6px; width: max-content; min-width: 266px; height: 62px; box-sizing: border-box; border-radius: 10px; background: rgba(17, 17, 21, 0.83); border: 1.2px solid rgba(165, 180, 252, 0.22); color: #f4f4f6; position: relative; }
+.ov { --ac: #34d399; margin: 6px; width: max-content; min-width: 266px; min-height: 38px; box-sizing: border-box; border-radius: 10px; background: rgba(17, 17, 21, 0.83); border: 1.2px solid color-mix(in srgb, var(--ac) 38%, transparent); color: #f4f4f6; position: relative; }
 .ov-row1 { display: flex; width: max-content; align-items: center; height: 36px; padding: 0 12px; box-sizing: border-box; white-space: nowrap; }
-.ov-row2 { display: flex; align-items: center; height: 24px; padding: 0 12px; margin-top: -4px; white-space: nowrap; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.ov-row2 { display: flex; align-items: center; height: 24px; padding: 0 12px; white-space: nowrap; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .ov-row2 .ov-item { margin-right: 14px; min-width: 0; }
 .ov-sub { font-weight: 600 !important; color: rgba(200, 203, 224, 0.85) !important; margin-left: 2px; }
-.ov-big { font-size: 17.5px; font-weight: 700; color: #34d399; min-width: 44px; line-height: 1; }
+.ov-fpsbox { display: flex; align-items: center; }
+.ov-big { font-size: 17.5px; font-weight: 700; color: var(--ac); min-width: 44px; line-height: 1; }
 .ov-lbl { font-size: 10.5px; color: rgba(148, 148, 166, 0.69); letter-spacing: 0.02em; }
 .ov-lbl-big { margin: 3px 0 0 2px; width: 40px; }
 .ov-sep { width: 1px; height: 20px; background: rgba(255, 255, 255, 0.19); margin: 0 10px 0 4px; flex-shrink: 0; }
@@ -17,9 +18,9 @@ html, body { margin: 0; background: transparent; overflow: hidden; font-family: 
 .ov-hint[hidden] { display: none; }
 
 /* Move mode (like the Launcher): taller card, 2px #6366F1 border, hint line. */
-.ov.editing { height: 84px; border: 2px solid #6366f1; cursor: move; }
+.ov.editing { padding-bottom: 20px; border: 2px solid var(--ac); cursor: move; }
 .ov.editing .ov-row1 { height: 34px; }
-.ov.editing .ov-hint { top: 59px; }
+.ov.editing .ov-hint { top: auto; bottom: 4px; }
 
 /* Short confirmation after the clean hotkey. */
 .ov-toast { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: #0f1a16; color: #34d399; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; }
@@ -29,3 +30,18 @@ html, body { margin: 0; background: transparent; overflow: hidden; font-family: 
 .ov-key { display: flex; align-items: center; gap: 6px; margin-left: 4px; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.19); height: 20px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
 .ov-key kbd { font: 700 10px 'Segoe UI', system-ui, sans-serif; color: #a5b4fc; background: rgba(99, 102, 241, 0.16); border-radius: 4px; padding: 1px 5px; }
 .ov.editing .ov-key { display: flex; align-items: center; gap: 6px; margin-left: 4px; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.19); height: 20px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
+
+/* Mode + new features row */
+.ov-row2 { gap: 12px; }
+.ov-row2 .ov-item { margin-right: 0; }
+.ov-sep2 { margin: 0 !important; height: 14px; }
+.ov-mode { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+.ov-mode b { color: var(--ac); font-weight: 700; }
+.ov-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ac); box-shadow: 0 0 6px var(--ac); }
+.ov-tag { font-size: 10px; color: rgba(148, 148, 166, 0.78); letter-spacing: 0.02em; }
+.ov-tag b { color: #f4f4f6; font-weight: 700; margin-left: 2px; }
+.ov-tag[hidden] { display: none; }
+
+/* Items hidden by the user in Settings > In-Game Overlay */
+.cfg-off { display: none !important; }
+

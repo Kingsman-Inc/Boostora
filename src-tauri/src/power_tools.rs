@@ -114,7 +114,7 @@ pub fn trim_background_ram() -> RamTrimResult {
     trim_background_ram_except(None)
 }
 
-/// Anti-cheat services are never opened, even for a harmless working-set trim.
+/// Anti-cheat services and known online games with anti-cheat are never opened, even for a harmless working-set trim.
 fn is_anticheat_name(exe: &str) -> bool {
     let low = exe.to_ascii_lowercase();
     boostora_common::anticheat::is_ac_process(&low)
@@ -122,6 +122,7 @@ fn is_anticheat_name(exe: &str) -> bool {
         || low.starts_with("beservice")
         || low == "vgc.exe"
         || low == "vgtray.exe"
+        || boostora_common::anticheat::is_known_protected_exe(&low)
 }
 
 /// Frees RAM from every background process except the running game (`skip_pid`) and anti-cheat
@@ -194,18 +195,31 @@ pub fn apply_manual_process_tweak(
     }
 }
 
+/// Último pedido de timer feito por esta função (100 ns); 0 = nenhum. Libertar exige o mesmo valor.
+static LAST_TIMER_100NS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub fn set_manual_timer(ms: Option<f64>) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+    let prev = LAST_TIMER_100NS.load(Ordering::SeqCst);
     match ms {
         Some(target) => {
             let req = ms_to_100ns(target);
+            if prev != 0 && prev != req {
+                let _ = set_timer_resolution(prev, false);
+            }
             let actual = set_timer_resolution(req, true).map_err(|e| e.to_string())?;
+            LAST_TIMER_100NS.store(req, Ordering::SeqCst);
             Ok(format!(
-                "Timer set to {:.1} ms (active: {:.2} ms).",
+                "Timer set to {:.3} ms (active: {:.2} ms).",
                 target,
                 actual as f64 / 10_000.0
             ))
         }
         None => {
+            if prev != 0 {
+                let _ = set_timer_resolution(prev, false);
+                LAST_TIMER_100NS.store(0, Ordering::SeqCst);
+            }
             let _ = set_timer_resolution(5_000, false);
             let _ = set_timer_resolution(10_000, false);
             Ok("Timer resolution request released (Windows default).".into())

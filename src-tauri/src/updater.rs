@@ -453,6 +453,7 @@ mod tests {
     #[test]
     fn version_compare() {
         assert!(version_newer("0.2.0", "0.1.0"));
+        assert!(version_newer("0.3.0", "0.2.9") && version_newer("0.3.0", "0.2.10"));
         assert!(version_newer("v1.0.0", "0.9.9"));
         assert!(version_newer("1.10.0", "1.9.3"));
         assert!(!version_newer("0.1.0", "0.1.0"));

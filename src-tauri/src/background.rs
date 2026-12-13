@@ -161,6 +161,20 @@ pub fn run_cleanup(app: &AppHandle) -> String {
     msg
 }
 
+/// Limpeza automática: de minuto a minuto vê se é altura e nunca corre com um jogo ativo.
+pub fn spawn_autoclean(app: AppHandle, base: std::path::PathBuf) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        let gaming = matches!(
+            send_ipc_request(&IpcRequest::GetStatus),
+            Ok(IpcResponse::Status { data }) if data.active_session.is_some()
+        );
+        if let Some(msg) = crate::cleaner::run_auto_if_due(&base, gaming) {
+            let _ = app.emit("clean-done", msg);
+        }
+    });
+}
+
 /// Registers the global hotkey (RegisterHotKey: no hooks, no injection) on its own thread.
 /// Changing it posts a message to that thread, which unregisters the old one and registers the new one.
 #[cfg(windows)]

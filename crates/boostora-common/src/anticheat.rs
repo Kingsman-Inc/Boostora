@@ -88,6 +88,11 @@ fn scan(exe_dir: &Path, skip_shared: bool) -> Vec<String> {
     hits
 }
 
+/// `true` se `exe` é um jogo online conhecido com anti-cheat (nunca se abre o processo).
+pub fn is_known_protected_exe(exe: &str) -> bool {
+    KNOWN_PROTECTED_EXES.contains(&exe.to_ascii_lowercase().as_str())
+}
+
 /// `true` se `name` é um processo de serviço de anti-cheat conhecido.
 pub fn is_ac_process(name: &str) -> bool {
     AC_PROCESSES.contains(&name.to_ascii_lowercase().as_str())
@@ -172,6 +177,7 @@ mod tests {
         let tmp = Path::new(r"C:\Users\x\AppData\Local\Temp\t1\game.exe");
         assert!(!same_install(tmp, rl_ac));
         assert!(is_ac_process("EasyAntiCheat_EOS.exe") && !is_ac_process("chrome.exe"));
+        assert!(is_known_protected_exe("VALORANT-Win64-Shipping.exe") && !is_known_protected_exe("eurotrucks2.exe"));
     }
 
     #[test]

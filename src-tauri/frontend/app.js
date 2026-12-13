@@ -7,6 +7,25 @@ async function invoke(cmd, args) {
 }
 
 // In-app confirmation dialog (replaces the browser confirm()).
+// Every change that needs Windows administrator rights asks first (then Windows shows its own UAC prompt).
+async function runTw(args) {
+  let ids = args.ids || [];
+  // During a benchmark started with "no Administrator": tweaks that need it are left as they are.
+  if ((typeof BENCH !== "undefined" && BENCH.noAdmin) || AUTO.noAdmin) {
+    const keep = [], skipped = [];
+    for (const id of ids) { (await invoke("tweaks_need_admin", { ids: [id] }).catch(() => false) ? skipped : keep).push(id); }
+    const res = keep.length ? await invoke("run_tweaks", { ...args, ids: keep }) : [];
+    return [...res, ...skipped.map((id) => ({ id, ok: true, message: t("Skipped (needs Administrator)") }))];
+  }
+  try {
+    if (await invoke("tweaks_need_admin", { ids })) {
+      const ok = await askConfirm(t("This change needs administrator permission. Windows will ask you to confirm next."), { title: t("Administrator permission"), ok: t("Continue") });
+      if (!ok) return ids.map((id) => ({ id, ok: false, message: t("Cancelled: administrator permission was not given.") }));
+    }
+  } catch { /* if the check fails, the backend still asks Windows for permission */ }
+  return invoke("run_tweaks", args);
+}
+
 function askConfirm(message, { title = "", ok = t("OK"), danger = false } = {}) {
   return new Promise((resolve) => {
     const dlg = document.getElementById("confirm-modal");
@@ -446,8 +465,13 @@ async function selectProfile(id) {
   document.getElementById("chk-throttle").checked = p.cpu.disable_power_throttling !== false;
   document.getElementById("chk-timer").checked = p.system.enable_timer_resolution;
   document.getElementById("chk-power").checked = p.system.high_performance_power_plan;
+  document.getElementById("chk-gpu-pref").checked = p.session?.gpu_high_performance !== false;
+  document.getElementById("chk-fso").checked = !!p.session?.disable_fullscreen_optimizations;
+  document.getElementById("chk-notif").checked = !!p.session?.silence_notifications;
   document.getElementById("chk-bg-isolate").checked = p.background.isolate_background_apps;
   document.getElementById("chk-bg-dynamic").checked = p.background.dynamic_manager !== false;
+  document.getElementById("chk-freeze").checked = !!p.background.freeze_background;
+  document.getElementById("field-freeze").value = (p.background.freeze_processes || []).join(", ");
 
   if (rawTomlMode) {
     try { document.getElementById("raw-toml-textarea").value = await invoke("get_profile_raw_toml", { profileId: id }); } catch {}
@@ -467,7 +491,8 @@ async function saveCurrentProfile() {
         meta: { ...p.meta, executable: document.getElementById("field-exe").value.trim(), engine: document.getElementById("field-engine").value.trim(), enabled: document.getElementById("chk-enabled").checked, anti_cheat_mode: document.getElementById("field-ac").value },
         cpu: { ...p.cpu, enable_core_isolation: document.getElementById("chk-isolation").checked, reserved_physical_cores: Number(document.getElementById("field-cores").value) || 0, include_smt_threads: document.getElementById("chk-smt").checked, disable_power_throttling: document.getElementById("chk-throttle").checked, priority: document.getElementById("field-priority").value },
         system: { enable_timer_resolution: document.getElementById("chk-timer").checked, timer_resolution_ms: Number(document.getElementById("field-timer-ms").value) || 1.0, high_performance_power_plan: document.getElementById("chk-power").checked },
-        background: { ...p.background, isolate_background_apps: document.getElementById("chk-bg-isolate").checked, dynamic_manager: document.getElementById("chk-bg-dynamic").checked },
+        session: { gpu_high_performance: document.getElementById("chk-gpu-pref").checked, disable_fullscreen_optimizations: document.getElementById("chk-fso").checked, silence_notifications: document.getElementById("chk-notif").checked },
+        background: { ...p.background, ...bgPresetPatch(p.background), isolate_background_apps: document.getElementById("chk-bg-isolate").checked, dynamic_manager: document.getElementById("chk-bg-dynamic").checked, freeze_background: document.getElementById("chk-freeze").checked, freeze_processes: document.getElementById("field-freeze").value.split(",").map((x) => x.trim()).filter(Boolean) },
         config_analysis: { ...p.config_analysis, config_path_hint: document.getElementById("field-config-path").value.trim() },
       };
       await invoke("save_profile", { profile: updated });
@@ -653,6 +678,31 @@ ovPos.addEventListener("change", () => {
   localStorage.setItem("cp_overlay_pos", ovPos.value);
   invoke("set_overlay_position", { pos: ovPos.value }).catch(() => {});
 });
+const OV_ITEMS = [
+  ["fps", "FPS"], ["ms", "Frame time"], ["low", "1% low"], ["cpu", "CPU"], ["gpu", "GPU"], ["vram", "VRAM"], ["ram", "RAM"],
+  ["cores", "Cores in use"], ["temp", "GPU temperature / power"], ["key", "Clean RAM hint"], ["mode", "Mode"], ["plan", "Power plan"], ["nvidia", "NVIDIA profile"],
+  ["frozen", "Frozen apps"], ["quiet", "Quiet notifications"], ["split", "Game / background cores"],
+];
+function renderOvItems() {
+  let off = [];
+  try { off = JSON.parse(localStorage.getItem("cp_overlay_off") || "[]"); } catch {}
+  const box = document.getElementById("ov-items");
+  box.replaceChildren();
+  OV_ITEMS.forEach(([k, label]) => {
+    const l = document.createElement("label"); l.className = "ov-chip";
+    const c = document.createElement("input"); c.type = "checkbox"; c.checked = !off.includes(k);
+    c.addEventListener("change", () => {
+      let cur = []; try { cur = JSON.parse(localStorage.getItem("cp_overlay_off") || "[]"); } catch {}
+      cur = cur.filter((x) => x !== k); if (!c.checked) cur.push(k);
+      localStorage.setItem("cp_overlay_off", JSON.stringify(cur));
+    });
+    const sp = document.createElement("span"); sp.textContent = t(label);
+    l.append(c, sp); box.appendChild(l);
+  });
+}
+renderOvItems();
+document.getElementById("ov-items-all").addEventListener("click", () => { localStorage.setItem("cp_overlay_off", "[]"); renderOvItems(); });
+document.getElementById("ov-items-min").addEventListener("click", () => { localStorage.setItem("cp_overlay_off", JSON.stringify(OV_ITEMS.map((x) => x[0]).filter((k) => k !== "fps"))); renderOvItems(); });
 let movingOverlay = false;
 document.getElementById("btn-move-overlay").addEventListener("click", async () => {
   try {
@@ -851,7 +901,7 @@ function setupUpdates() {
 }
 
 function wireEvents() {
-  document.querySelectorAll(".sb-item").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  document.querySelectorAll(".sb-item[data-tab]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
   document.getElementById("win-min").addEventListener("click", () => invoke("window_action", { action: "minimize" }));
   document.getElementById("win-max").addEventListener("click", () => invoke("window_action", { action: "maximize" }));
@@ -896,7 +946,8 @@ function wireEvents() {
 
   const doRestore = (e) => runBusy(e.currentTarget, async () => {
     try { await invoke("set_manual_timer", { ms: null }); manualTimerActive = false; } catch {}
-    try { await invoke("set_power_plan", { preset: "balanced" }); } catch {}
+    // Só desfaz o plano se o Boostora o trocou: volta ao plano que o utilizador tinha (não força o "Equilibrado").
+    try { const pp = await invoke("powerplan_status"); if (pp.exists) await invoke("powerplan_remove"); } catch {}
     try { showToast(await invoke("restore_defaults")); } catch { showToast(t("Timer and power plan restored to defaults.")); }
     document.getElementById("rail-timer").setAttribute("aria-pressed", "false");
     document.getElementById("rail-timer-sub").textContent = t("Windows default");
@@ -1015,6 +1066,7 @@ function wireEvents() {
       meta: { id, name: s.game_name, executable: s.executable, enabled: true, engine: "Auto", description: t("Profile created in Boostora."), author: "Local", anti_cheat_mode: "auto" },
       cpu: { enable_core_isolation: true, reserved_physical_cores: 0, include_smt_threads: true, prefer_p_cores: true, disable_power_throttling: true, priority: "above_normal" },
       system: { enable_timer_resolution: true, timer_resolution_ms: 1.0, high_performance_power_plan: true },
+      session: { gpu_high_performance: true, disable_fullscreen_optimizations: false, silence_notifications: false },
       background: { isolate_background_apps: true, lower_background_priority: false, dynamic_manager: true, target_processes: ["discord.exe", "chrome.exe", "msedge.exe", "firefox.exe", "steamwebhelper.exe"] },
       config_analysis: { config_path_hint: "", config_format: "ini", tips: [] },
     };
@@ -1038,6 +1090,7 @@ function wireEvents() {
       meta: { id, name, executable: exe, enabled: true, engine: "Custom", description: t("Profile created in Boostora."), author: "Local", anti_cheat_mode: "auto" },
       cpu: { enable_core_isolation: true, reserved_physical_cores: Number(npCores.value) || 0, include_smt_threads: true, prefer_p_cores: true, disable_power_throttling: true, priority: "high" },
       system: { enable_timer_resolution: true, timer_resolution_ms: Number(document.getElementById("np-timer").value) || 1.0, high_performance_power_plan: true },
+      session: { gpu_high_performance: true, disable_fullscreen_optimizations: false, silence_notifications: false },
       background: { isolate_background_apps: true, lower_background_priority: false, dynamic_manager: true, target_processes: ["discord.exe", "chrome.exe", "msedge.exe", "firefox.exe", "steamwebhelper.exe"] },
       config_analysis: { config_path_hint: "", config_format: "ini", tips: [] },
     };
@@ -1257,7 +1310,1230 @@ invoke("splash_should_play").catch(() => false).then((play) => {
   setTimeout(() => el.remove(), 2700);
 });
 
+
+// ───────────── Tweaks ─────────────
+const TW_CATS = ["Input", "Graphics", "System", "Power", "Network"]; const TW_EXTRA = ["Apps", "Risky"]; /* shown in the list, never counted in the score or applied by "recommended" */
+let twFilter = "all";
+let twItems = [];
+
+function twStateLabel(i) {
+  if (i.state === "unsupported") return t("Not available");
+  if (i.state === "on") return t("On");
+  if (i.state === "partial") return t("Partly");
+  return t("Off");
+}
+
+async function refreshTweaks() {
+  try { twItems = await invoke("list_tweaks"); } catch (e) { showToast(t("Error: {0}", e)); return; }
+  renderFilters();
+  const quick = document.getElementById("tw-list-cleanup");
+  if (quick) { quick.innerHTML = ""; for (const i of twItems.filter((x) => x.category === "Cleanup")) quick.appendChild(twRow(i)); }
+  const box = document.getElementById("tw-list");
+  box.innerHTML = "";
+  const visible = (i) => twFilter === "all" || (twFilter === "recommended" ? i.recommended && !i.skip_reason : i.category === twFilter);
+  for (const cat of [...TW_CATS, ...TW_EXTRA]) {
+    const rows = twItems.filter((i) => i.category === cat && visible(i));
+    if (!rows.length) continue;
+    const g = document.createElement("div");
+    g.className = "tw-group";
+    const h = document.createElement("h2");
+    h.textContent = t(cat);
+    g.appendChild(h);
+    for (const i of rows) g.appendChild(twRow(i));
+    box.appendChild(g);
+  }
+  const deep = document.getElementById("tw-list-debloat");
+  if (deep) { deep.innerHTML = ""; for (const i of twItems.filter((x) => x.category === "Debloat")) deep.appendChild(twRow(i)); }
+  renderScore();
+  renderScan();
+  refreshStartup();
+}
+
+function renderFilters() {
+  const bar = document.getElementById("tw-filters");
+  if (!bar) return;
+  bar.innerHTML = "";
+  const defs = [["all", t("All")], ["recommended", t("Recommended")], ...[...TW_CATS, ...TW_EXTRA].map((c) => [c, t(c)])];
+  for (const [key, label] of defs) {
+    const n = key === "all" ? twItems.filter((i) => !["Cleanup", "Debloat"].includes(i.category)).length
+      : key === "recommended" ? twItems.filter((i) => i.recommended && !i.skip_reason && !["Cleanup", "Debloat"].includes(i.category)).length
+      : twItems.filter((i) => i.category === key).length;
+    const b = mkEl("button", "chip-btn", `${label} (${n})`);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(twFilter === key));
+    b.addEventListener("click", () => { twFilter = key; refreshTweaks(); });
+    bar.appendChild(b);
+  }
+}
+
+async function renderScan() {
+  let hw;
+  try { hw = await invoke("pc_scan"); } catch { return; }
+  const chips = document.getElementById("tw-scan-chips");
+  chips.innerHTML = "";
+  const add = (txt) => { const s = document.createElement("span"); s.className = "tw-tag"; s.textContent = txt; chips.appendChild(s); };
+  add(hw.cpu);
+  add(t("{0} cores / {1} threads", hw.physical_cores, hw.logical_cores) + (hw.hybrid ? " · " + t("hybrid") : ""));
+  add(`${hw.ram_gb} GB RAM`);
+  add(hw.system_drive_ssd === true ? "SSD" : hw.system_drive_ssd === false ? "HDD" : t("Disk unknown"));
+  add(hw.laptop ? t("Laptop") : t("Desktop"));
+  add(`Windows build ${hw.windows_build}`);
+  const todo = twItems.filter((i) => i.recommended && !i.skip_reason && i.state !== "on" && i.state !== "unsupported" && i.state !== "action").length;
+  const skipped = twItems.filter((i) => i.skip_reason).length;
+  const done = twItems.filter((i) => i.state === "on").length;
+  const drift = twItems.filter((i) => i.drifted).length;
+  document.getElementById("tw-scan-sum").textContent =
+    t("{0} recommended tweaks to apply · {1} already on · {2} skipped for your hardware", todo, done, skipped) +
+    (drift ? " · " + t("{0} undone by Windows", drift) : "");
+}
+
+function twRow(i) {
+  const row = document.createElement("div");
+  row.className = "tw-row";
+  row.dataset.id = i.id;
+  const main = document.createElement("div");
+  main.className = "tw-main";
+  const title = document.createElement("strong");
+  title.textContent = t(i.title);
+  const desc = document.createElement("p");
+  desc.textContent = t(i.desc);
+  main.append(title, desc);
+  const tags = document.createElement("div");
+  tags.className = "tw-tags";
+  const tag = (txt, cls = "") => { const s = document.createElement("span"); s.className = `tw-tag ${cls}`; s.textContent = txt; tags.appendChild(s); };
+  if (i.state !== "action") {
+    tag(twStateLabel(i), i.state === "on" ? "on" : "");
+    if (i.total > 0 && i.state !== "unsupported") tag(`${i.ok_count}/${i.total}`);
+    if (i.detail) tag(t(i.detail));
+  }
+  if (i.skip_reason) tag(t("Skipped for your PC: {0}", t(i.skip_reason)));
+  if (i.drifted) tag(t("Windows undid this change"), "warn");
+  if (i.recommended && !i.skip_reason) tag(t("Recommended"), "rec");
+  if (i.admin) tag(t("Needs Administrator (UAC prompt)"));
+  if (i.reboot) tag(t("Restart needed"));
+  main.appendChild(tags);
+  const btns = document.createElement("div");
+  btns.className = "tw-btns";
+  if (i.state === "action") {
+    const b = document.createElement("button");
+    b.className = "btn sm primary"; b.textContent = t("Run");
+    b.addEventListener("click", () => twRun("apply", [i.id], b));
+    btns.appendChild(b);
+  } else if (i.state !== "unsupported" && !i.skip_reason) {
+    // One switch: it acts the moment you click it.
+    const sw = document.createElement("label");
+    sw.className = "pill-switch tw-sw";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = i.state === "on";
+    cb.setAttribute("aria-label", t(i.title));
+    if (i.state === "on" && !i.has_backup) { cb.disabled = true; sw.title = t("Already on in Windows: nothing to restore"); }
+    cb.addEventListener("change", async () => {
+      const want = cb.checked; if (want && i.category === "Risky" && !(await askConfirm(t(i.desc), { title: t("This lowers your PC's security or breaks features"), ok: t("Apply anyway"), danger: true }))) { cb.checked = false; return; }
+      row.classList.add("busy"); cb.disabled = true;
+      const res = await twRunQuiet(want ? "apply" : "revert", [i.id]);
+      row.classList.remove("busy");
+      if (!res) { cb.checked = !want; cb.disabled = false; }
+      refreshTweaks();
+    });
+    sw.append(cb, document.createElement("i"));
+    btns.appendChild(sw);
+  }
+  row.append(main, btns);
+  return row;
+}
+
+// Same as twRun but for the switch: returns true when every id worked.
+async function twRunQuiet(action, ids) {
+  try {
+    const res = await runTw({ action, ids });
+    const failed = res.filter((r) => !r.ok);
+    showToast(t(res[0].message));
+    return !failed.length;
+  } catch (e) { showToast(t("Error: {0}", e)); return false; }
+}
+
+async function twRun(action, ids, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = t("Applying…"); }
+  try {
+    const res = await runTw({ action, ids });
+    const failed = res.filter((r) => !r.ok);
+    if (res.length === 1) showToast(t(res[0].message));
+    else showToast(failed.length ? `${res.length - failed.length}/${res.length} · ${t(failed[0].message)}` : `${res.length}/${res.length} ✓`);
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  refreshTweaks();
+}
+
+async function refreshStartup() {
+  const box = document.getElementById("tw-startup");
+  let items = [];
+  try { items = await invoke("list_startup_items"); } catch { return; }
+  box.innerHTML = "";
+  if (!items.length) { box.textContent = t("No startup programs found."); return; }
+  for (const it of items) {
+    const row = document.createElement("div");
+    row.className = "tw-su";
+    const name = document.createElement("strong");
+    name.textContent = it.name;
+    const cmd = document.createElement("code");
+    cmd.textContent = it.command;
+    cmd.title = it.command;
+    const sw = document.createElement("label");
+    sw.className = "pill-switch";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = it.enabled;
+    cb.setAttribute("aria-label", it.name);
+    const knob = document.createElement("i");
+    sw.append(cb, knob);
+    cb.addEventListener("change", async () => {
+      try { showToast(t(await invoke("set_startup_item", { name: it.name, hive: it.hive, enabled: cb.checked }))); }
+      catch (e) { cb.checked = !cb.checked; showToast(t(String(e))); }
+    });
+    row.append(name, cmd, sw);
+    box.appendChild(row);
+  }
+}
+
+// ───────────── Tweaks: BIOS, timer, DNS, cleanup, app tuner, debloat ─────────────
+const mkEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const fmtMB = (b) => `${(b / 1048576).toFixed(1)} MB`;
+
+async function renderBios() {
+  let hw;
+  try { hw = await invoke("get_hw_stats"); } catch { return; }
+  const box = document.getElementById("tw-bios");
+  if (!hw?.ram_rated_mts || !hw?.ram_mts) { box.hidden = true; return; }
+  document.getElementById("tw-bios-msg").textContent = t("Your RAM is rated for {0} MT/s but runs at {1} MT/s. Enabling its XMP/EXPO profile in the BIOS usually fixes that.", hw.ram_rated_mts, hw.ram_mts);
+  box.hidden = false;
+}
+
+async function runTimerTest(btn) {
+  btn.disabled = true; btn.textContent = t("Applying…");
+  const out = document.getElementById("tm-out");
+  try {
+    const r = await invoke("timer_benchmark", { restoreMs: manualTimerActive ? 0.5 : null });
+    out.innerHTML = "";
+    const tmax = Math.max(...r.points.map((p) => p.avg_ms));
+    for (const p of r.points) {
+      const row = mkEl("div", "tw-su");
+      row.append(mkEl("strong", "", p.requested_ms === 0 ? t("Windows default") : `${p.requested_ms} ms`),
+        mkEl("code", "", `${t("active")} ${p.active_ms.toFixed(3)} ms · ${t("sleep(1 ms) took")} ${p.avg_ms.toFixed(3)} ms · ${t("worst")} ${p.max_ms.toFixed(2)} ms`), barEl(p.avg_ms, tmax, p.requested_ms === r.best_ms));
+      out.appendChild(row);
+    }
+    const gain = r.baseline_avg_ms - r.best_avg_ms;
+    out.appendChild(mkEl("p", "note", gain > 0.15
+      ? t("Best: {0} ms — sleeps are {1} ms closer to 1 ms than the default.", r.best_ms, gain.toFixed(3))
+      : t("Best: {0} ms, but the difference from the default is tiny on this PC ({1} ms).", r.best_ms, gain.toFixed(3))));
+    const use = mkEl("button", "btn sm primary", t("Use {0} ms", r.best_ms));
+    use.addEventListener("click", async () => {
+      try { showToast(await invoke("set_manual_timer", { ms: r.best_ms })); manualTimerActive = true; } catch (e) { showToast(t("Error: {0}", e)); }
+    });
+    out.appendChild(use);
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  btn.disabled = false; btn.textContent = t("Run test");
+}
+
+async function runDnsTest(btn) {
+  btn.disabled = true; btn.textContent = t("Applying…");
+  const out = document.getElementById("dns-out");
+  try {
+    const [res, st] = await Promise.all([invoke("dns_benchmark"), invoke("dns_status")]);
+    out.innerHTML = "";
+    const best = res.find((r) => r.median_ms != null);
+    const dmax = Math.max(...res.map((r) => r.median_ms || 0), 1);
+    for (const r of res) {
+      const row = mkEl("div", "tw-su");
+      row.append(mkEl("strong", "", r.key === "current" ? t("Current (your ISP / router)") : r.name),
+        mkEl("code", "", r.servers.join(", ")),
+        barEl(r.median_ms || 0, dmax, r === best), mkEl("span", "tw-tag" + (r === best ? " on" : ""), r.median_ms == null ? t("no answer") : `${r.median_ms.toFixed(1)} ms`));
+      out.appendChild(row);
+    }
+    const cur = res.find((r) => r.key === "current");
+    if (best && best.key !== "current" && cur?.median_ms != null && best.median_ms < cur.median_ms * 0.8) {
+      out.appendChild(mkEl("p", "note", t("{0} answers faster than your current DNS.", best.name)));
+      const b = mkEl("button", "btn sm primary", t("Use {0}", best.name) + " (UAC)");
+      b.addEventListener("click", async () => { showToast(t((await runTw({ action: "apply", ids: [`dns:${best.key}`] }))[0]?.message || "")); runDnsTest(btn); });
+      out.appendChild(b);
+    } else {
+      out.appendChild(mkEl("p", "note", t("Your current DNS is already among the fastest. Nothing to change.")));
+    }
+    if (st.changed_by_boostora) {
+      const b = mkEl("button", "btn sm", t("Restore my original DNS") + " (UAC)");
+      b.addEventListener("click", async () => { showToast(t((await runTw({ action: "revert", ids: ["dns"] }))[0]?.message || "")); runDnsTest(btn); });
+      out.appendChild(b);
+    }
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  btn.disabled = false; btn.textContent = t("Test DNS speed");
+}
+
+async function renderAutoClean() {
+  const cfg = await invoke("get_autoclean");
+  const en = document.getElementById("ac-enabled"), iv = document.getElementById("ac-interval");
+  en.checked = cfg.enabled; iv.value = String(cfg.interval_min);
+  document.getElementById("ac-last").textContent = cfg.last_result || "";
+  const save = async () => { cfg.enabled = en.checked; cfg.interval_min = Number(iv.value); try { await invoke("set_autoclean", { cfg }); showToast(t("Saved.")); } catch (e) { showToast(t("Error: {0}", e)); } };
+  en.onchange = save; iv.onchange = save;
+}
+
+async function runCleanScan(btn) {
+  btn.disabled = true; btn.textContent = t("Applying…");
+  const out = document.getElementById("cl-out");
+  try {
+    const items = await invoke("scan_junk");
+    out.innerHTML = "";
+    const checks = [];
+    const cmax = Math.max(...items.map((i) => i.bytes), 1);
+    for (const it of items) {
+      const row = mkEl("div", "tw-su");
+      const cb = mkEl("input"); cb.type = "checkbox"; cb.checked = it.bytes > 0; cb.disabled = it.bytes === 0; cb.setAttribute("aria-label", t(it.label));
+      checks.push([cb, it]);
+      row.append(cb, mkEl("strong", "", t(it.label)), mkEl("code", "", it.admin ? t("Needs Administrator (UAC prompt)") : ""), barEl(it.bytes, cmax, false), mkEl("span", "tw-tag", fmtMB(it.bytes)));
+      out.appendChild(row);
+    }
+    const total = items.reduce((a, i) => a + i.bytes, 0);
+    out.appendChild(mkEl("p", "note", t("Total that can be removed: {0}", fmtMB(total))));
+    const go = mkEl("button", "btn sm primary", t("Clean selected"));
+    go.addEventListener("click", async () => {
+      const ids = checks.filter(([c]) => c.checked).map(([, i]) => `clean:${i.id}`);
+      if (!ids.length) return;
+      go.disabled = true;
+      try { const r = await runTw({ action: "apply", ids }); showToast(r.map((x) => t(x.message)).join(" · ")); } catch (e) { showToast(t("Error: {0}", e)); }
+      runCleanScan(btn);
+    });
+    out.appendChild(go);
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  btn.disabled = false; btn.textContent = t("Scan");
+}
+
+async function renderTuner() {
+  const out = document.getElementById("at-out");
+  let apps = [];
+  try { apps = await invoke("list_tuner_apps"); } catch { return; }
+  out.innerHTML = "";
+  const found = apps.filter((a) => a.found);
+  if (!found.length) { out.textContent = t("None of the supported apps were found on this PC."); return; }
+  for (const a of found) {
+    const row = mkEl("div", "tw-su");
+    row.append(mkEl("strong", "", a.title));
+    const mk = (label, state, hasBackup, id) => {
+      const b = mkEl("button", "btn sm" + (state === "on" ? "" : " primary"), state === "on" ? `${label} ✓ — ${t("Restore")}` : label);
+      b.addEventListener("click", async () => {
+        const act = state === "on" ? "revert" : "apply";
+        try { const r = await runTw({ action: act, ids: [id] }); showToast(t(r[0].message)); } catch (e) { showToast(t("Error: {0}", e)); }
+        renderTuner();
+      });
+      row.appendChild(b);
+    };
+    mk(t("High-performance GPU"), a.gpu, a.gpu_backup, `app_gpu:${a.key}`);
+    if (a.priority_supported) mk(t("High CPU priority") + " (UAC)", a.prio, a.prio_backup, `app_prio:${a.key}`);
+    out.appendChild(row);
+  }
+}
+
+async function runBloatScan(btn) {
+  btn.disabled = true; btn.textContent = t("Applying…");
+  const out = document.getElementById("db-out");
+  try {
+    const items = (await invoke("list_bloat")).filter((i) => i.installed);
+    out.innerHTML = "";
+    if (!items.length) { out.textContent = t("None of these apps are installed. Nothing to remove."); }
+    else {
+      const checks = [];
+      for (const it of items) {
+        const row = mkEl("div", "tw-su");
+        const cb = mkEl("input"); cb.type = "checkbox"; cb.setAttribute("aria-label", it.title);
+        checks.push([cb, it]);
+        row.append(cb, mkEl("strong", "", it.title));
+        out.appendChild(row);
+      }
+      const go = mkEl("button", "btn sm danger", t("Remove selected"));
+      go.addEventListener("click", async () => {
+        const names = checks.filter(([c]) => c.checked).map(([, i]) => i.name);
+        if (!names.length) return;
+        if (!(await askConfirm(t("Remove {0} app(s) from your account? You can reinstall them from the Microsoft Store.", names.length), { danger: true }))) return;
+        go.disabled = true;
+        const r = await invoke("remove_bloat", { names });
+        const bad = r.filter((x) => !x.ok);
+        showToast(bad.length ? t(bad[0].message) : t("Removed {0} app(s).", r.length));
+        runBloatScan(btn);
+      });
+      out.appendChild(go);
+    }
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  btn.disabled = false; btn.textContent = t("Find apps");
+}
+
+function initTweakTools() {
+  document.getElementById("tm-run")?.addEventListener("click", (e) => runTimerTest(e.currentTarget));
+  document.getElementById("dns-run")?.addEventListener("click", (e) => runDnsTest(e.currentTarget));
+  document.getElementById("cl-scan")?.addEventListener("click", (e) => runCleanScan(e.currentTarget));
+  document.getElementById("db-scan")?.addEventListener("click", (e) => runBloatScan(e.currentTarget));
+  document.querySelector('.sb-item[data-tab="tweaks"]')?.addEventListener("click", () => { renderBios(); });
+  document.querySelector('.sb-item[data-tab="cleanup"]')?.addEventListener("click", () => { renderAutoClean(); refreshTweaks(); });
+  document.querySelector('.sb-item[data-tab="apps"]')?.addEventListener("click", () => { renderTuner(); refreshStartup(); });
+}
+
+// ───────────── Presets de perfil ─────────────
+const PRESETS = {
+  balanced:    { cores: 4, timer: 1.0, priority: "above_normal", fso: false, notif: false, lowerBg: false, streaming: false, desc: "Everyday gaming: a fair share of cores, 1 ms timer, normal background behaviour." },
+  competitive: { cores: 6, timer: 0.5, priority: "high",         fso: true,  notif: true,  lowerBg: true,  streaming: false, desc: "Lowest latency: 0.5 ms timer, high priority, exclusive fullscreen, silenced notifications, background apps lowered." },
+  extreme:     { cores: 8, timer: 0.5, priority: "high",         fso: true,  notif: true,  lowerBg: true,  streaming: false, desc: "Reserves the most cores for the game. Background apps can feel slower while you play." },
+  streaming:   { cores: 4, timer: 1.0, priority: "above_normal", fso: false, notif: true,  lowerBg: false, streaming: true,  desc: "Keeps OBS and similar apps out of the background list so your stream stays smooth, and silences notifications." },
+};
+let pendingBgPatch = null;
+const STREAM_APPS = ["obs64.exe", "obs32.exe", "streamlabs obs.exe", "streamlabs desktop.exe", "xsplit.core.exe"];
+
+function bgPresetPatch(bg) {
+  if (!pendingBgPatch) return {};
+  const out = { lower_background_priority: pendingBgPatch.lowerBg };
+  const list = bg.target_processes || [];
+  out.target_processes = pendingBgPatch.streaming ? list.filter((x) => !STREAM_APPS.includes(String(x).toLowerCase())) : list;
+  pendingBgPatch = null;
+  return out;
+}
+
+function showPresetDesc() {
+  const k = document.getElementById("field-preset")?.value;
+  const d = document.getElementById("preset-desc");
+  if (d && PRESETS[k]) d.textContent = t(PRESETS[k].desc);
+}
+
+function applyPreset() {
+  const k = document.getElementById("field-preset").value, p = PRESETS[k];
+  if (!p) return;
+  const set = (id, fn) => { const e = document.getElementById(id); if (e) { fn(e); e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); } };
+  set("field-cores", (e) => { e.value = Math.min(p.cores, Number(e.max) || p.cores); });
+  set("field-timer-ms", (e) => { e.value = p.timer; });
+  set("field-priority", (e) => { e.value = p.priority; });
+  for (const id of ["chk-isolation", "chk-throttle", "chk-timer", "chk-power", "chk-gpu-pref", "chk-bg-isolate", "chk-bg-dynamic"]) set(id, (e) => { e.checked = true; });
+  set("chk-fso", (e) => { e.checked = p.fso; });
+  set("chk-notif", (e) => { e.checked = p.notif; });
+  pendingBgPatch = { lowerBg: p.lowerBg, streaming: p.streaming };
+  showToast(t("Preset applied. Press Save to keep it."));
+}
+
+// ───────────── Gargalo da última sessão ─────────────
+const BN_TEXT = {
+  gpu: ["GPU-bound: your graphics card was the limit", "Lower the resolution or graphics settings, or turn on upscaling (DLSS or FSR). More CPU tweaks will not add FPS here."],
+  cpu_single: ["CPU-bound (one core): a single CPU core was maxed out", "This is usually the game's main thread. A faster CPU, or lower CPU-heavy settings such as view distance, crowds and physics, helps. Core isolation helps keep that core free."],
+  cpu_all: ["CPU-bound: the whole CPU was busy", "Close background apps and lower CPU-heavy settings."],
+  ram: ["Memory pressure: RAM was almost full", "Close other apps, free RAM before playing, or add more RAM."],
+  vram: ["VRAM full: your video memory was almost full", "Lower texture quality or resolution."],
+  none: ["No hardware limit found", "Neither the CPU nor the GPU was saturated. The game was probably limited by a frame cap, V-Sync, the engine or the network."],
+  short: ["Session too short to judge", "Play for at least a minute with Boostora running."],
+};
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}) { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
+
+function barEl(v, max, good) {
+  const b = mkEl("div", "bar" + (good ? " good" : ""));
+  const i = mkEl("i"); i.style.width = `${Math.max(2, Math.min(100, (v / (max || 1)) * 100))}%`;
+  b.appendChild(i); return b;
+}
+
+/** Anel de percentagem (0-100). */
+function ringSvg(pct) {
+  const r = 34, c = 2 * Math.PI * r;
+  const s = svg("svg", { viewBox: "0 0 84 84", width: 84, height: 84 });
+  s.appendChild(svg("circle", { cx: 42, cy: 42, r, class: "bg", fill: "none", "stroke-width": 8 }));
+  const fg = svg("circle", { cx: 42, cy: 42, r, class: "fg", fill: "none", "stroke-width": 8, "stroke-linecap": "round", "stroke-dasharray": c, "stroke-dashoffset": c * (1 - pct / 100), transform: "rotate(-90 42 42)" });
+  s.appendChild(fg);
+  const tx = svg("text", { x: 42, y: 48, "text-anchor": "middle" }); tx.textContent = `${Math.round(pct)}%`; s.appendChild(tx);
+  return s;
+}
+
+/** Gráfico de linhas 0-100 % com várias séries. series: [{cpu,core,gpu,vram,ram}], defs: [[chave, nome, cor]]. */
+function lineChart(series, defs, durationS) {
+  const W = 600, H = 150, L = 28, B = 16, n = series.length;
+  const wrap = mkEl("div");
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": t("Resource load during the game") });
+  for (const g of [0, 50, 100]) {
+    const y = H - B - (g / 100) * (H - B - 6);
+    s.appendChild(svg("line", { x1: L, x2: W, y1: y, y2: y, class: "grid" }));
+    const tx = svg("text", { x: 2, y: y + 3, class: "lbl" }); tx.textContent = `${g}%`; s.appendChild(tx);
+  }
+  const m = Math.floor((durationS || 0) / 60);
+  const tl = svg("text", { x: L, y: H - 3, class: "lbl" }); tl.textContent = "0:00"; s.appendChild(tl);
+  const tr = svg("text", { x: W - 34, y: H - 3, class: "lbl" }); tr.textContent = `${m}:${String((durationS || 0) % 60).padStart(2, "0")}`; s.appendChild(tr);
+  const legend = mkEl("div", "chart-legend");
+  for (const [key, name, color] of defs) {
+    const pts = series.map((p, i) => [p[key], i]).filter(([v]) => v != null);
+    if (pts.length < 2) continue;
+    const d = pts.map(([v, i], k) => `${k ? "L" : "M"}${(L + (i / (n - 1)) * (W - L)).toFixed(1)},${(H - B - (Math.min(100, v) / 100) * (H - B - 6)).toFixed(1)}`).join(" ");
+    s.appendChild(svg("path", { d, stroke: color }));
+    const li = mkEl("span"); const dot = mkEl("i"); dot.style.background = color; li.append(dot, name); legend.appendChild(li);
+  }
+  wrap.append(s, legend);
+  return wrap;
+}
+
+function renderScore() {
+  const box = document.getElementById("tw-ring");
+  if (!box) return;
+  const app = twItems.filter((i) => TW_CATS.includes(i.category) && !i.skip_reason && i.state !== "unsupported" && i.state !== "action");
+  const on = app.filter((i) => i.state === "on").length;
+  const pct = app.length ? (on / app.length) * 100 : 0;
+  box.innerHTML = ""; box.appendChild(ringSvg(pct));
+  document.getElementById("tw-score-txt").textContent = t("{0} of {1} tweaks for your PC are on.", on, app.length);
+}
+
+async function renderNvidia() {
+  const out = document.getElementById("nv-out"); if (!out) return;
+  let st; try { st = await invoke("nvidia_status"); } catch (e) { out.textContent = String(e); return; }
+  out.innerHTML = "";
+  if (!st.available) { out.appendChild(mkEl("p", "note", `${t("Not available on this PC")}: ${t(st.reason)}`)); return; }
+  document.getElementById("nv-sum").textContent = `${st.gpu} · ${t("Settings of the NVIDIA Control Panel, applied to every game. No administrator needed.")}`;
+  for (const i of st.items) {
+    const row = mkEl("div", "tw-su");
+    const main = mkEl("div"); main.style.flex = "1";
+    main.append(mkEl("strong", "", t(i.title)), mkEl("p", "note", t(i.desc)));
+    row.append(main, mkEl("span", "tw-tag" + (i.on ? " on" : ""), i.on ? t("On") : t("Driver default")));
+    out.appendChild(row);
+  }
+  const row = mkEl("div", "btn-row"); row.style.marginTop = "10px";
+  const act = (label, cls, cmd) => { const b = mkEl("button", `btn sm ${cls}`, label); b.addEventListener("click", async () => { b.disabled = true; try { await invoke(cmd); showToast(t("Saved.")); } catch (e) { showToast(t("Error: {0}", e)); } renderNvidia(); }); return b; };
+  if (!st.items.every((i) => i.on)) row.appendChild(act(t("Apply"), "primary", "nvidia_apply"));
+  if (st.has_backup) row.appendChild(act(t("Restore my original settings"), "", "nvidia_revert"));
+  out.appendChild(row);
+}
+
+async function renderPowerPlan() {
+  const out = document.getElementById("pp-out"); if (!out) return;
+  let st; try { st = await invoke("powerplan_status"); } catch (e) { out.textContent = String(e); return; }
+  out.innerHTML = "";
+  out.appendChild(mkEl("p", "note", `${t("Active plan")}: ${st.active_name || "?"}`));
+  const act = (label, cls, cmd) => { const b = mkEl("button", `btn sm ${cls}`, label); b.addEventListener("click", async () => { b.disabled = true; try { await invoke(cmd); showToast(t("Saved.")); } catch (e) { showToast(t("Error: {0}", e)); } renderPowerPlan(); }); return b; };
+  const row = mkEl("div", "btn-row");
+  if (!st.active) row.appendChild(act(t("Create and activate"), "primary", "powerplan_create"));
+  if (st.exists) row.appendChild(act(t("Go back to my previous plan"), "", "powerplan_remove"));
+  out.appendChild(row);
+}
+
+async function renderObs() {
+  const out = document.getElementById("obs-out"); if (!out) return;
+  let r; try { r = await invoke("obs_scan"); } catch (e) { out.textContent = String(e); return; }
+  out.innerHTML = "";
+  if (!r.installed) { out.appendChild(mkEl("p", "note", t("OBS Studio was not found on this PC."))); return; }
+  if (r.running) out.appendChild(mkEl("p", "note", t("OBS is open. Close it to change its settings.")));
+  for (const p of r.profiles) {
+    const card = mkEl("div", "obs-card");
+    const head = mkEl("div", "tw-su"); head.style.border = "0";
+    head.append(mkEl("strong", "", p.name), mkEl("code", "", `${p.mode} · ${p.encoder || "?"}${p.bitrate_kbps ? ` · ${p.bitrate_kbps} kbps` : ""}`),
+      mkEl("span", "tw-tag" + (p.tuned ? " on" : ""), p.tuned ? t("Tuned") : p.hardware ? t("Hardware encoder") : t("CPU encoder")));
+    card.appendChild(head);
+    for (const a of p.advice) card.appendChild(mkEl("p", "note", t(a)));
+    const row = mkEl("div", "btn-row");
+    const act = (label, cls, cmd) => { const b = mkEl("button", `btn sm ${cls}`, label); b.disabled = r.running; b.addEventListener("click", async () => { b.disabled = true; try { await invoke(cmd, { profile: p.name }); showToast(t("Saved.")); } catch (e) { showToast(t("Error: {0}", e)); } renderObs(); }); return b; };
+    if (r.nvidia && !p.tuned) row.appendChild(act(t("Optimise for gaming"), "primary", "obs_apply"));
+    if (p.backup) row.appendChild(act(t("Restore my original settings"), "", "obs_revert"));
+    card.appendChild(row);
+    out.appendChild(card);
+  }
+}
+
+async function renderBottleneck() {
+  const out = document.getElementById("bn-out");
+  if (!out) return;
+  let r = null;
+  try { r = await invoke("get_bottleneck"); } catch {}
+  if (!r) return;
+  const [head, tip] = BN_TEXT[r.verdict] || BN_TEXT.none;
+  out.innerHTML = "";
+  const m = Math.floor(r.duration_s / 60), s = r.duration_s % 60;
+  out.appendChild(mkEl("p", "", `${r.game} · ${m}:${String(s).padStart(2, "0")} · ${t("{0} samples", r.samples)}`));
+  out.appendChild(mkEl("h3", "", t(head)));
+  out.appendChild(mkEl("p", "note", t(tip)));
+  const row = mkEl("div", "tw-tags");
+  const pct = (v) => (v == null ? "–" : `${Math.round(v)}%`);
+  for (const [k, v] of [
+    [t("CPU average"), pct(r.cpu_avg)], [t("CPU busiest core (p90)"), pct(r.core_p90)],
+    [t("GPU average"), pct(r.gpu_avg)], [t("GPU (p90)"), pct(r.gpu_p90)],
+    [t("VRAM (p90)"), pct(r.vram_p90_pct)], [t("RAM (p90)"), pct(r.ram_p90)],
+  ]) row.appendChild(mkEl("span", "tw-tag", `${k}: ${v}`));
+  out.appendChild(row);
+  if (r.series && r.series.length > 3) {
+    out.appendChild(lineChart(r.series, [
+      ["cpu", t("CPU"), "#6366f1"], ["core", t("Busiest CPU core"), "#a855f7"], ["gpu", t("GPU"), "#10b981"], ["vram", t("VRAM"), "#f59e0b"], ["ram", t("RAM"), "#38bdf8"],
+    ], r.duration_s));
+  }
+}
+
+function initTweaks() {
+  document.querySelector('.sb-item[data-tab="tweaks"]')?.addEventListener("click", () => { renderNvidia(); renderPowerPlan(); });
+  document.querySelector('.sb-item[data-tab="apps"]')?.addEventListener("click", () => { renderObs(); refreshTweaks(); });
+  document.getElementById("db-apply-rec")?.addEventListener("click", (e) => {
+    const ids = twItems.filter((i) => i.category === "Debloat" && i.recommended && i.state !== "on" && !i.skip_reason).map((i) => i.id);
+    if (ids.length) twRun("apply", ids, e.currentTarget); else showToast(t("On"));
+  });
+  document.querySelector('.sb-item[data-tab="tweaks"]')?.addEventListener("click", refreshTweaks);
+  document.getElementById("tw-apply-rec")?.addEventListener("click", (e) => {
+    const ids = twItems.filter((i) => i.recommended && !i.skip_reason && i.state !== "on" && i.state !== "unsupported" && i.state !== "action" && i.category !== "Debloat").map((i) => i.id);
+    if (ids.length) twRun("apply", ids, e.currentTarget);
+    else showToast(t("On"));
+  });
+  document.getElementById("tw-restore-all")?.addEventListener("click", (e) => {
+    const ids = twItems.filter((i) => i.has_backup).map((i) => i.id);
+    if (ids.length) twRun("revert", ids, e.currentTarget);
+  });
+}
+
+// ───────────────────────────── Modos de utilização ─────────────────────────────
+const MODE_SETS = {
+  base: ["game_mode", "game_dvr", "mmcss_games", "power_cpu", "power_hw", "task_offload", "power_throttling", "keyboard_fast", "mouse_accel", "ads_off", "delivery_off", "edge_bg_off"],
+};
+const MODES = [
+  { id: "gamer", color: "#38bdf8", name: "Gamer", desc: "Smooth, stable games with a clean background. The best choice for most people.",
+    ico: "M6 12h4M8 10v4M15 11h.01M18 13h.01M17.3 5H6.7a4 4 0 0 0-3.9 3.1l-1.5 6.5a2.5 2.5 0 0 0 4.4 2.1L7 15h10l2.4 1.7a2.5 2.5 0 0 0 4.4-2.1l-1.5-6.5A4 4 0 0 0 17.3 5z",
+    ids: [...MODE_SETS.base, "vrr_windowed", "background_apps", "startup_delay", "web_search_off"], plan: "boostora", nvidia: "on" },
+  { id: "competitive", color: "#f43f5e", name: "Competitive", desc: "Lowest latency for shooters and esports. Applies the gamer set plus network and timer tweaks.",
+    ico: "M12 2v4M12 18v4M2 12h4M18 12h4M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M12 12m-8 0a8 8 0 1 0 16 0a8 8 0 1 0 -16 0",
+    ids: [...MODE_SETS.base, "vrr_windowed", "background_apps", "startup_delay", "nagle_off", "nic_power_off", "nic_ethernet_latency", "nic_wifi_perf", "global_timer", "mpo_off", "sysmain_off", "prefetch_off", "telemetry_off", "services_trim", "fast_startup_off", "widgets_off", "copilot_off"], plan: "boostora", nvidia: "on" },
+  { id: "streamer", color: "#a855f7", name: "Streamer", desc: "Play and record or stream at the same time. Keeps background apps alive and eases the load on the GPU encoder.",
+    ico: "M23 7l-7 5 7 5V7zM1 5h15v14H1z",
+    ids: ["game_mode", "game_dvr", "mmcss_games", "power_cpu", "power_hw", "task_offload", "keyboard_fast", "ads_off", "delivery_off", "edge_bg_off"], plan: "boostora", nvidia: "on" },
+  { id: "work", color: "#10b981", name: "Work", desc: "Quiet and responsive for office, study and browsing. No gaming-only changes.",
+    ico: "M3 7h18v13H3zM8 7V4h8v3",
+    ids: ["ads_off", "web_search_off", "delivery_off", "edge_bg_off", "startup_delay", "keyboard_fast", "activity_off"], plan: "user", nvidia: "off" },
+  { id: "quiet", color: "#f59e0b", name: "Battery & quiet", desc: "Cooler and longer on battery. Undoes the performance-first settings and trims background work.",
+    ico: "M2 8h16v8H2zM22 11v2M6 11v2",
+    ids: ["background_apps", "ui_effects", "edge_bg_off", "widgets_off", "ads_off", "startup_delay"], plan: "user", nvidia: "off" },
+];
+let modeBusy = false;
+let modalReturn = null;
+async function openModes() {
+  const m = document.getElementById("modal-modes"); if (!m) return;
+  modalReturn = document.activeElement; m.hidden = false; document.body.classList.add("modal-open");
+  document.getElementById("mode-detail").hidden = true;
+  await renderModes(); renderAutoMode(); renderShare();
+  (m.querySelector('.mode-card[aria-checked="true"]') || m.querySelector(".mode-card"))?.focus();
+}
+function closeModes() {
+  if (modeBusy) return;
+  const m = document.getElementById("modal-modes"); if (!m) return;
+  m.hidden = true; document.body.classList.remove("modal-open"); modalReturn?.focus?.();
+}
+const curMode = () => localStorage.getItem("boostora_mode") || "";
+
+async function modeItems() {
+  try { twItems = await invoke("list_tweaks"); } catch { /* mantém */ }
+  return twItems;
+}
+
+function modePlan(m, items) {
+  const have = new Map(items.map((i) => [i.id, i]));
+  const ids = m.ids.filter((id) => have.has(id));
+  const apply = ids.filter((id) => { const i = have.get(id); return !i.skip_reason && i.state !== "on" && i.state !== "unsupported"; });
+  const skipped = ids.filter((id) => have.get(id).skip_reason);
+  const already = ids.filter((id) => have.get(id).state === "on");
+  const admin = apply.some((id) => have.get(id).admin);
+  const reboot = apply.some((id) => have.get(id).reboot);
+  return { ids, apply, skipped, already, admin, reboot };
+}
+
+async function renderModes() {
+  const grid = document.getElementById("mode-grid"); if (!grid) return;
+  const items = await modeItems();
+  const sel = curMode();
+  grid.innerHTML = "";
+  MODES.forEach((m, idx) => {
+    const b = mkEl("button", "mode-card"); b.type = "button"; b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(sel === m.id)); b.style.setProperty("--mc", m.color); b.style.setProperty("--i", idx);
+    const ico = svg("svg", { viewBox: "0 0 24 24", width: 22, height: 22 }); ico.appendChild(svg("path", { d: m.ico }));
+    const w = mkEl("div", "mode-ico"); w.appendChild(ico);
+    b.append(w, mkEl("h3", "", t(m.name)), mkEl("p", "", t(m.desc)));
+    if (sel === m.id) b.appendChild(mkEl("span", "mode-on", t("Active")));
+    b.addEventListener("click", () => showModeDetail(m, items));
+    grid.appendChild(b);
+  });
+  const off = document.getElementById("mode-off"); if (off) off.hidden = !sel;
+  const badge = document.getElementById("nav-mode");
+  if (badge) { const m = MODES.find((x) => x.id === sel); badge.hidden = !m; if (m) { badge.textContent = t(m.name); } }
+}
+
+function showModeDetail(m, items) {
+  const box = document.getElementById("mode-detail"); box.hidden = false; box.style.setProperty("--mc", m.color);
+  document.querySelectorAll(".mode-card").forEach((c, i) => c.setAttribute("aria-checked", String(MODES[i].id === m.id || (curMode() === MODES[i].id && false))));
+  const p = modePlan(m, items);
+  box.innerHTML = "";
+  box.appendChild(mkEl("h2", "", t(m.name)));
+  box.appendChild(mkEl("p", "note", t(m.desc)));
+  const facts = mkEl("div", "mode-facts");
+  const fact = (n, l) => { const f = mkEl("div", "mode-fact"); f.append(mkEl("b", "", String(n)), mkEl("span", "", l)); facts.appendChild(f); };
+  fact(p.apply.length, t("tweaks to turn on"));
+  fact(p.already.length, t("already on"));
+  fact(p.skipped.length, t("skipped for your hardware"));
+  fact(m.plan === "boostora" ? t("Boostora plan") : t("Your own plan"), t("power plan"));
+  fact(m.nvidia === "on" ? t("Gaming profile") : t("Driver default"), t("NVIDIA driver"));
+  box.appendChild(facts);
+  const notes = [];
+  if (p.admin) notes.push(t("Asks for administrator permission once."));
+  if (p.reboot) notes.push(t("A restart is needed for some changes."));
+  notes.push(t("Everything is saved first and can be undone from Tweaks or with Leave this mode."));
+  box.appendChild(mkEl("p", "note", notes.join(" ")));
+  const row = mkEl("div", "btn-row");
+  const go = mkEl("button", "btn primary lg", curMode() === m.id ? t("Apply again") : t("Use {0} mode", t(m.name)));
+  go.addEventListener("click", () => applyMode(m, go));
+  row.appendChild(go); box.appendChild(row);
+  const steps = mkEl("ul", "mode-steps"); steps.id = "mode-steps"; box.appendChild(steps);
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function applyMode(m, btn) {
+  if (modeBusy) return; modeBusy = true; btn.disabled = true;
+  const steps = document.getElementById("mode-steps") || document.createElement("ul"); steps.innerHTML = ""; // benchmark applies modes without the Modes panel open
+  const step = (label) => { const li = mkEl("li", "run"); li.append(mkEl("i", "st"), mkEl("span", "", label)); steps.appendChild(li); return (ok, msg) => { li.className = ok ? "ok" : "bad"; if (msg) li.lastChild.textContent = `${label} · ${msg}`; }; };
+  try {
+    const items = await modeItems();
+    const prev = MODES.find((x) => x.id === curMode());
+    if (prev && prev.id !== m.id) {
+      const leave = prev.ids.filter((id) => !m.ids.includes(id) && items.find((i) => i.id === id)?.has_backup);
+      if (leave.length) {
+        const d = step(t("Undoing the {0} mode extras", t(prev.name)));
+        try { await runTw({ action: "revert", ids: leave }); d(true); } catch (e) { d(false, String(e)); }
+      }
+    }
+    const p = modePlan(m, items);
+    const d1 = step(t("Windows tweaks ({0})", p.apply.length));
+    if (p.apply.length) {
+      try { const res = await runTw({ action: "apply", ids: p.apply }); const bad = res.filter((r) => !r.ok); d1(!bad.length, bad.length ? t(bad[0].message) : `${res.length}/${res.length}`); }
+      catch (e) { d1(false, String(e)); }
+    } else d1(true, t("nothing to change"));
+    const d2 = step(m.plan === "boostora" ? t("Boostora power plan") : t("Your own power plan"));
+    try {
+      const st = await invoke("powerplan_status");
+      if (m.plan === "boostora" && !st.active) await invoke("powerplan_create");
+      if (m.plan === "user" && st.exists) await invoke("powerplan_remove");
+      d2(true);
+    } catch (e) { d2(false, String(e)); }
+    const d3 = step(t("NVIDIA driver profile"));
+    try {
+      const nv = await invoke("nvidia_status");
+      if (!nv.available) d3(true, t("not available on this PC"));
+      else if (m.nvidia === "on") { if (!nv.items.every((i) => i.on)) await invoke("nvidia_apply"); d3(true); }
+      else { if (nv.has_backup) await invoke("nvidia_revert"); d3(true); }
+    } catch (e) { d3(false, String(e)); }
+    localStorage.setItem("boostora_mode", m.id);
+    showToast(t("{0} mode is on.", t(m.name)));
+    renderModes(); refreshTweaks(); renderModeChips(); refreshDashboard();
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  modeBusy = false; btn.disabled = false;
+}
+
+async function leaveMode() {
+  const items = await modeItems();
+  const ids = items.filter((i) => i.has_backup).map((i) => i.id);
+  try {
+    if (ids.length) await runTw({ action: "revert", ids });
+    const st = await invoke("powerplan_status"); if (st.exists) await invoke("powerplan_remove");
+    const nv = await invoke("nvidia_status"); if (nv.available && nv.has_backup) await invoke("nvidia_revert");
+    localStorage.removeItem("boostora_mode");
+    showToast(t("Back to your original settings."));
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  document.getElementById("mode-detail").hidden = true;
+  renderModes(); renderModeChips(); refreshDashboard();
+}
+
+// ───────────────────────────── Automatic mode per game ─────────────────────────────
+// When a game starts, switch to the mode chosen for it; when it closes, go back to what was active before.
+// It never opens a Windows administrator prompt on its own: tweaks that need it are left alone.
+const AUTO = { noAdmin: false, busy: false, game: "", prev: null, seen: null };
+const autoCfg = () => { try { return JSON.parse(localStorage.getItem("boostora_auto") || "{}"); } catch { return {}; } };
+const autoSave = (c) => localStorage.setItem("boostora_auto", JSON.stringify(c));
+const autoKey = (s) => String(s.game_exe_path || s.game_name || "").split(/[\\/]/).pop().toLowerCase();
+
+async function autoTick() {
+  if (AUTO.busy || modeBusy || BENCH.running) return;
+  const cfg = autoCfg(); if (!cfg.on) { if (AUTO.game) await autoEnd(); return; }
+  let st; try { st = await invoke("get_status"); } catch { return; }
+  const s = st.active_session;
+  if (s) {
+    const key = autoKey(s);
+    if (key && key !== AUTO.game) {
+      const seen = cfg.seen || {}; seen[key] = s.game_name; cfg.seen = seen; autoSave(cfg);
+      if (AUTO.game) await autoEnd();
+      const target = (cfg.games || {})[key] ?? cfg.def ?? "";
+      AUTO.game = key;
+      if (!target || target === "none") { AUTO.prev = { keep: true }; return; }
+      const m = MODES.find((x) => x.id === target); if (!m) return;
+      AUTO.prev = { mode: curMode() };
+      if (curMode() === m.id) { AUTO.prev.keep = true; return; }
+      AUTO.busy = true; AUTO.noAdmin = true;
+      try { await applyMode(m, { disabled: false }); showToast(t("{0} mode switched on for {1}.", t(m.name), s.game_name)); }
+      catch (e) { showToast(t("Error: {0}", e)); }
+      AUTO.noAdmin = false; AUTO.busy = false;
+    }
+  } else if (AUTO.game) await autoEnd();
+}
+async function autoEnd() {
+  const prev = AUTO.prev; AUTO.game = ""; AUTO.prev = null;
+  if (!prev || prev.keep) return;
+  AUTO.busy = true; AUTO.noAdmin = true;
+  try {
+    const m = MODES.find((x) => x.id === prev.mode);
+    if (m) await applyMode(m, { disabled: false }); else await leaveMode();
+    showToast(t("Game closed: back to your previous settings."));
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  AUTO.noAdmin = false; AUTO.busy = false;
+}
+
+function renderAutoMode() {
+  const box = document.getElementById("auto-box"); if (!box) return;
+  const cfg = autoCfg();
+  box.replaceChildren();
+  const row = mkEl("label", "bn-check");
+  const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!cfg.on;
+  row.append(cb, mkEl("span", "", t("Switch mode automatically when a game starts, and go back when it closes. It never asks for Administrator on its own.")));
+  box.appendChild(row);
+  const opts = (sel) => { const f = document.createDocumentFragment();
+    [["", t("Don't change anything")], ...MODES.map((m) => [m.id, t(m.name)])].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; if ((sel || "") === v) o.selected = true; f.appendChild(o); }); return f; };
+  const mk = (label, sel, on) => { const l = mkEl("label", "field"); const e = document.createElement("select"); e.className = "input"; e.setAttribute("aria-label", label); e.appendChild(opts(sel)); e.addEventListener("change", () => on(e.value)); l.append(mkEl("span", "", label), e); return l; };
+  const list = mkEl("div", "bn-form");
+  list.appendChild(mk(t("Any other game"), cfg.def, (v) => { const c = autoCfg(); c.def = v; autoSave(c); }));
+  Object.entries(cfg.seen || {}).forEach(([k, name]) => list.appendChild(mk(name, (cfg.games || {})[k] ?? cfg.def, (v) => { const c = autoCfg(); c.games = c.games || {}; c.games[k] = v || "none"; autoSave(c); })));
+  list.hidden = !cfg.on; box.appendChild(list);
+  cb.addEventListener("change", () => { const c = autoCfg(); c.on = cb.checked; autoSave(c); list.hidden = !cb.checked; if (!cb.checked) autoEnd(); });
+}
+
+// Backup and sharing: restore point, export to text, import from text (checked before anything is saved).
+function validAuto(a) {
+  const ids = new Set(MODES.map((m) => m.id)), out = { on: false, games: {}, seen: {} };
+  if (!a || typeof a !== "object") return out;
+  out.on = a.on === true;
+  if (typeof a.def === "string" && ids.has(a.def)) out.def = a.def;
+  for (const [k, v] of Object.entries(a.games || {})) if (/^[a-z0-9._ -]{1,64}$/.test(k) && (ids.has(v) || v === "none")) out.games[k] = v;
+  for (const [k, v] of Object.entries(a.seen || {})) if (/^[a-z0-9._ -]{1,64}$/.test(k) && typeof v === "string") out.seen[k] = v.slice(0, 80);
+  return out;
+}
+function renderShare() {
+  const box = document.getElementById("share-box"); if (!box) return;
+  box.replaceChildren();
+  box.appendChild(mkEl("h3", "", t("Backup and sharing")));
+  box.appendChild(mkEl("p", "note", t("A restore point lets Windows go back to how it was before. Export gives you one text with your game profiles and automatic modes; import checks every part before saving it.")));
+  const row = mkEl("div", "btn-row");
+  const ta = document.createElement("textarea"); ta.className = "input"; ta.rows = 5; ta.hidden = true; ta.spellcheck = false; ta.setAttribute("aria-label", t("Settings text"));
+  const msg = mkEl("p", "note");
+  const rp = mkEl("button", "btn", t("Create restore point"));
+  rp.addEventListener("click", async () => {
+    rp.disabled = true; msg.textContent = t("Creating the restore point…");
+    try { const r = await runTw({ action: "apply", ids: ["restore_point"] }); msg.textContent = t(r[0]?.message || "Done."); } catch (e) { msg.textContent = t("Error: {0}", e); }
+    rp.disabled = false;
+  });
+  const ex = mkEl("button", "btn", t("Export settings"));
+  ex.addEventListener("click", async () => {
+    try {
+      ta.value = await invoke("export_settings", { ui: { auto: autoCfg() } }); ta.hidden = false; ta.select();
+      try { await navigator.clipboard.writeText(ta.value); msg.textContent = t("Copied. Paste it in a file or send it to a friend."); } catch { msg.textContent = t("Select all and copy the text."); }
+    } catch (e) { msg.textContent = t("Error: {0}", e); }
+  });
+  const im = mkEl("button", "btn", t("Import settings"));
+  im.addEventListener("click", async () => {
+    if (ta.hidden || !ta.value.trim()) { ta.hidden = false; ta.value = ""; ta.focus(); msg.textContent = t("Paste the settings text here, then press Import again."); return; }
+    try {
+      const r = await invoke("import_settings", { text: ta.value });
+      if (r.ui && r.ui.auto) { autoSave(validAuto(r.ui.auto)); renderAutoMode(); }
+      const bad = r.rejected.length ? " " + t("Refused: {0}", r.rejected.map((x) => `${x.what} (${x.reason})`).join("; ")) : "";
+      msg.textContent = t("Imported {0} profile(s).", r.saved.length) + bad; ta.value = ""; ta.hidden = true; refreshProfiles();
+    } catch (e) { msg.textContent = String(e); }
+  });
+  row.append(rp, ex, im);
+  box.append(row, ta, msg);
+}
+
+// ───────────────────────────── Benchmark A/B ─────────────────────────────
+// Same game, same scene: once with Boostora off, once with the chosen mode on. The result says
+// "better / worse / no measurable difference" only when the gap is bigger than the run-to-run noise.
+const BENCH = { open: false, running: false, cancel: false, wake: null, noAdmin: false };
+const benchBody = () => document.getElementById("bench-body");
+const benchSleep = (ms) => new Promise((r) => { const id = setTimeout(r, ms); BENCH.wake = () => { clearTimeout(id); r(); }; });
+const benchSay = (text) => { try { window.__TAURI__.event.emit("bench-progress", text); } catch { /* sem overlay */ } };
+const f1 = (n) => (Number.isFinite(n) ? n.toFixed(1) : "–");
+const pctTxt = (n) => `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
+
+async function openBench() {
+  const m = document.getElementById("modal-bench"); if (!m) return;
+  modalReturn = document.activeElement; m.hidden = false; document.body.classList.add("modal-open"); BENCH.open = true;
+  if (!BENCH.running) await renderBenchConfig();
+}
+async function closeBench() {
+  const m = document.getElementById("modal-bench"); if (!m) return;
+  if (BENCH.running) {
+    if (!(await askConfirm(t("Stop the benchmark? Your PC goes back to how it was."), { ok: t("Stop"), danger: true }))) return;
+    BENCH.cancel = true; BENCH.wake?.();
+    return;
+  }
+  m.hidden = true; BENCH.open = false; document.body.classList.remove("modal-open"); modalReturn?.focus?.();
+}
+
+async function benchSnapshot() {
+  const items = await modeItems();
+  const st = await invoke("powerplan_status").catch(() => ({}));
+  const nv = await invoke("nvidia_status").catch(() => ({}));
+  return { mode: curMode(), tw: items.filter((i) => i.state === "on" && i.has_backup).map((i) => i.id), plan: !!st.active, nv: !!(nv.available && nv.has_backup) };
+}
+async function benchRestore(s) {
+  const dummy = { disabled: false };
+  const m = MODES.find((x) => x.id === s.mode);
+  if (m) await applyMode(m, dummy);
+  else if (curMode()) await leaveMode(); // there was no mode before the test: undo the one the test switched on
+  let items = await modeItems();
+  if (!m) { // anything the test left behind that was not on before
+    const extra = items.filter((i) => i.has_backup && !s.tw.includes(i.id)).map((i) => i.id);
+    if (extra.length) { await runTw({ action: "revert", ids: extra }); items = await modeItems(); }
+  }
+  const need = s.tw.filter((id) => items.find((i) => i.id === id)?.state !== "on");
+  if (need.length) await runTw({ action: "apply", ids: need });
+  const st = await invoke("powerplan_status").catch(() => ({}));
+  if (s.plan && !st.active) await invoke("powerplan_create").catch(() => {});
+  const nv = await invoke("nvidia_status").catch(() => ({}));
+  if (s.nv && nv.available && !nv.items.every((i) => i.on)) await invoke("nvidia_apply").catch(() => {});
+  if (!m) { localStorage.removeItem("boostora_mode"); renderModeChips(); renderModes(); }
+}
+
+function benchHistoryEl(list) {
+  const box = mkEl("div", "bn-hist");
+  if (!list.length) return box;
+  box.appendChild(mkEl("h3", "", t("Previous results")));
+  const labels = { better: t("Better"), worse: t("Worse"), same: t("No measurable difference"), unreliable: t("Not reliable") };
+  list.slice(0, 5).forEach((h) => {
+    const row = mkEl("div", `bn-hrow ${h.verdict}`);
+    row.append(mkEl("span", "d", h.date), mkEl("strong", "", h.game), mkEl("span", "", t(h.mode)),
+      mkEl("span", "v", `${labels[h.verdict] || h.verdict} · ${f1(h.fps_a)} → ${f1(h.fps_b)} FPS`));
+    box.appendChild(row);
+  });
+  return box;
+}
+
+async function renderBenchConfig() {
+  const body = benchBody(); body.replaceChildren();
+  const items = await modeItems();
+  const hist = await invoke("bench_history").catch(() => []);
+  const intro = mkEl("p", "note", t("Boostora measures the same scene twice: with everything off, then with a mode on. It only calls it better when the gap is bigger than the noise between runs. Open your game, go to a scene you can repeat (stand still or loop the same path) and start."));
+  const game = mkEl("div", "bn-game"); game.id = "bn-game";
+  const form = mkEl("div", "bn-form");
+  const selMode = document.createElement("select"); selMode.className = "input"; selMode.id = "bn-mode"; selMode.setAttribute("aria-label", t("Mode to test"));
+  MODES.forEach((m) => { const o = document.createElement("option"); o.value = m.id; o.textContent = t(m.name); selMode.appendChild(o); });
+  selMode.value = curMode() || "gamer";
+  const selRuns = document.createElement("select"); selRuns.className = "input"; selRuns.id = "bn-runs"; selRuns.setAttribute("aria-label", t("Precision"));
+  [["quick", t("Quick: off, then on (about 4 min)")], ["precise", t("Precise: off, on, off, on (about 8 min)")]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; selRuns.appendChild(o); });
+  const selSec = document.createElement("select"); selSec.className = "input"; selSec.id = "bn-secs"; selSec.setAttribute("aria-label", t("Duration"));
+  [45, 60, 90].forEach((s) => { const o = document.createElement("option"); o.value = s; o.textContent = t("{0} s per pass", s); selSec.appendChild(o); });
+  selSec.value = 60;
+  const lab = (txt, el) => { const l = mkEl("label", "field"); l.append(mkEl("span", "", txt), el); return l; };
+  form.append(lab(t("Mode to test"), selMode), lab(t("Precision"), selRuns), lab(t("Duration"), selSec));
+  const noAdm = mkEl("label", "bn-check");
+  const noAdmCb = document.createElement("input"); noAdmCb.type = "checkbox"; noAdmCb.id = "bn-noadmin";
+  noAdm.append(noAdmCb, mkEl("span", "", t("Never ask for Administrator: tweaks that need it stay as they are in both passes (no Windows prompts while you play).")));
+  const warn = mkEl("p", "note"); warn.id = "bn-warn";
+  const upd = () => {
+    const m = MODES.find((x) => x.id === selMode.value); const p = modePlan(m, items);
+    const bits = [t("Your PC is put back to how it was when the test ends.")];
+    if (p.admin || items.some((i) => i.has_backup && i.admin)) bits.push(t("Switching can ask for Administrator permission (you will be asked first)."));
+    if (p.reboot) bits.push(t("Some tweaks in this mode need a restart to take effect, so they are not part of what is measured."));
+    warn.textContent = bits.join(" ");
+  };
+  selMode.addEventListener("change", upd); upd();
+  const go = mkEl("button", "btn primary", t("Start benchmark")); go.id = "bn-go"; go.disabled = true;
+  go.addEventListener("click", () => runBenchmark({ mode: selMode.value, precise: selRuns.value === "precise", secs: Number(selSec.value), noAdmin: noAdmCb.checked }));
+  body.append(intro, game, form, noAdm, warn, mkEl("div", "bn-actions"), benchHistoryEl(hist));
+  body.querySelector(".bn-actions").appendChild(go);
+  const poll = async () => {
+    if (!BENCH.open || BENCH.running) { if (document.getElementById("bn-go")) setTimeout(poll, 2000); return; }
+    try {
+      const st = await invoke("get_status"); const s = st.active_session;
+      game.className = `bn-game ${s ? "ok" : ""}`;
+      game.textContent = s ? t("Game detected: {0}", s.game_name) : t("Waiting for a game… open it and go to the scene you will test.");
+      go.disabled = !s; game.dataset.name = s ? s.game_name : "";
+    } catch { /* daemon a reiniciar */ }
+    setTimeout(poll, 2000);
+  };
+  poll();
+}
+
+function benchStage(html) {
+  const body = benchBody(); body.replaceChildren();
+  const wrap = mkEl("div", "bn-stage");
+  body.appendChild(wrap);
+  html(wrap);
+  return wrap;
+}
+const benchCancelBtn = () => { const b = mkEl("button", "btn", t("Stop benchmark")); b.addEventListener("click", () => closeBench()); return b; };
+function benchWaitClick(label, extra) {
+  return new Promise((resolve) => {
+    const b = mkEl("button", "btn primary", label);
+    b.addEventListener("click", () => resolve(true));
+    extra(b);
+    BENCH.wake = () => resolve(false);
+  });
+}
+
+// The daemon can be busy for a moment right after a game starts; try a few times before giving up.
+async function setPaused(paused) {
+  let last;
+  for (let i = 0; i < 8; i++) {
+    try { return await invoke("set_daemon_paused", { paused }); } catch (e) { last = e; await new Promise((r) => setTimeout(r, 1500)); }
+  }
+  throw last;
+}
+
+async function runBenchmark(cfg) {
+  const game = document.getElementById("bn-game")?.dataset.name || "Game";
+  const m = MODES.find((x) => x.id === cfg.mode);
+  const plan = cfg.precise ? ["A", "B", "A", "B"] : ["A", "B"];
+  BENCH.running = true; BENCH.cancel = false; BENCH.noAdmin = !!cfg.noAdmin;
+  const results = { A: [], B: [] };
+  let snap = null, ok = false;
+  try {
+    snap = await benchSnapshot();
+    await invoke("bench_show", { on: true });
+    for (let i = 0; i < plan.length && !BENCH.cancel; i++) {
+      const tag = plan[i], on = tag === "B";
+      const title = `${t("Pass {0} of {1}", i + 1, plan.length)} · ${on ? t("Boostora ON: {0}", t(m.name)) : t("Boostora OFF")}`;
+      // 1) the user is in Boostora: ready?
+      const go = await benchWaitClick(t("Start this pass"), (b) => benchStage((w) => {
+        w.append(mkEl("h3", "", title),
+          mkEl("p", "note", t("Boostora switches itself, then you get 15 seconds to go back to the game. Stay in the same scene until the overlay says the pass is done.")), b, benchCancelBtn());
+      }));
+      if (!go || BENCH.cancel) break;
+      // 2) switch state
+      const stSw = benchStage((w) => { w.append(mkEl("h3", "", title), mkEl("p", "bn-big", on ? t("Turning Boostora on…") : t("Turning Boostora off…")), mkEl("div", "bn-bar")); });
+      benchSay(on ? t("BENCH · switching Boostora on…") : t("BENCH · switching Boostora off…"));
+      try {
+        if (on) { await applyMode(m, { disabled: false }); await setPaused(false); }
+        else { await setPaused(true); await leaveMode(); }
+      } catch (e) { showToast(t("Error: {0}", e)); throw e; }
+      // 3) countdown to return to the game
+      for (let s = 15; s > 0 && !BENCH.cancel; s--) {
+        benchStage((w) => { w.append(mkEl("h3", "", title), mkEl("p", "bn-count", String(s)), mkEl("p", "bn-big", t("Go back to your game now")), benchCancelBtn()); });
+        benchSay(`BENCH ${on ? "ON" : "OFF"} · ${t("go back to the game")} · ${s}s`);
+        await benchSleep(1000);
+      }
+      if (BENCH.cancel) break;
+      // 4) warm-up then measure
+      const warm = 10;
+      for (let s = warm; s > 0 && !BENCH.cancel; s--) {
+        benchStage((w) => { w.append(mkEl("h3", "", title), mkEl("p", "bn-count", String(s)), mkEl("p", "bn-big", t("Warming up…")), benchCancelBtn()); });
+        benchSay(`BENCH ${on ? "ON" : "OFF"} · ${t("warming up")} ${s}s`);
+        await benchSleep(1000);
+      }
+      if (BENCH.cancel) break;
+      await invoke("bench_begin");
+      for (let s = cfg.secs; s > 0 && !BENCH.cancel; s--) {
+        const f = await invoke("get_fps").catch(() => ({ fps: 0 }));
+        benchStage((w) => { w.append(mkEl("h3", "", title), mkEl("p", "bn-count", String(s)), mkEl("p", "bn-big", `${f.fps || "–"} FPS`), mkEl("p", "note", t("Measuring… stay in the same scene.")), benchCancelBtn()); });
+        benchSay(`BENCH ${on ? "ON" : "OFF"} · ${t("measuring")} ${s}s · ${f.fps || "–"} FPS`);
+        await benchSleep(1000);
+      }
+      const sum = await invoke("bench_end");
+      if (BENCH.cancel) break;
+      results[tag].push(sum);
+      benchSay(t("Pass done. Go back to Boostora."));
+      void stSw;
+      if (sum.frames < 150) showToast(t("Few frames were captured. The game must be in a window or borderless."));
+    }
+    ok = !BENCH.cancel && results.A.length && results.B.length;
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  // always: resume Boostora, put everything back
+  await invoke("bench_end").catch(() => {});
+  benchStage((w) => w.append(mkEl("p", "bn-big", t("Putting your PC back how it was…"))));
+  try { await setPaused(false); if (snap) await benchRestore(snap); } catch (e) { showToast(t("Error: {0}", e)); }
+  benchSay(""); await invoke("bench_show", { on: false }).catch(() => {});
+  BENCH.running = false; BENCH.noAdmin = false;
+  if (!ok) { BENCH.cancel = false; await renderBenchConfig(); return; }
+  await showBenchResult(game, m, cfg, results);
+}
+
+async function showBenchResult(game, m, cfg, results) {
+  const v = await invoke("bench_compare", { a: results.A, b: results.B });
+  const head = {
+    better: t("Boostora made this game run better"),
+    worse: t("Boostora made this game run worse"),
+    same: t("No measurable difference in this test"),
+    unreliable: t("Not enough data to say"),
+  }[v.verdict];
+  const body = benchBody(); body.replaceChildren();
+  const hero = mkEl("div", `bn-hero ${v.verdict}`);
+  hero.append(mkEl("h3", "", head),
+    mkEl("p", "bn-delta", v.verdict === "unreliable" ? (v.noise_pct > 25 ? t("The game ran very differently between repeats (±{0}%), so this test cannot tell if Boostora helped. Try again in a calmer, static scene.", Math.round(v.noise_pct)) : t("Few frames were captured. Run it in windowed or borderless mode.")) : `${t("Average FPS")} ${pctTxt(v.fps_delta_pct)} · ${t("1% low")} ${pctTxt(v.low1_delta_pct)}`));
+  const row = (label, a, b, fmt = f1, goodUp = true) => {
+    const tr = mkEl("tr"); const d = a ? ((b - a) / a) * 100 : 0; const good = goodUp ? d > 0 : d < 0;
+    tr.append(mkEl("td", "", label), mkEl("td", "", fmt(a)), mkEl("td", "", fmt(b)), mkEl("td", Math.abs(d) < 1 ? "" : good ? "up" : "down", a ? pctTxt(d) : "–"));
+    return tr;
+  };
+  const table = mkEl("table", "bn-table");
+  const thead = mkEl("thead"); const hr = mkEl("tr"); [t("Metric"), t("Boostora off"), t("Boostora on"), t("Change")].forEach((x) => hr.appendChild(mkEl("th", "", x))); thead.appendChild(hr);
+  const tb = mkEl("tbody");
+  tb.append(row(t("Average FPS"), v.a.fps_avg, v.b.fps_avg), row(t("1% low (FPS)"), v.a.low1, v.b.low1), row(t("Slowest 1% frame (ms)"), v.a.p99_ms, v.b.p99_ms, f1, false),
+    row(t("Stutters"), v.a.stutters, v.b.stutters, (n) => String(Math.round(n)), false), row(t("CPU load %"), v.a.cpu_avg, v.b.cpu_avg, f1, false), row(t("GPU load %"), v.a.gpu_avg, v.b.gpu_avg, f1, true));
+  table.append(thead, tb);
+  const runs = mkEl("p", "note", `${t("Runs")}: ${t("off")} ${results.A.map((r) => f1(r.fps_avg)).join(" / ")} · ${t("on")} ${results.B.map((r) => f1(r.fps_avg)).join(" / ")} FPS`);
+  const conf = mkEl("p", "note", v.noise_measured
+    ? t("Noise measured between repeats: ±{0}%. Only gaps bigger than that count.", v.noise_pct.toFixed(1))
+    : t("Quick test: one run each, so differences under {0}% can be noise. Use Precise for a firmer answer.", v.noise_pct.toFixed(0)));
+  const adminNote = cfg.noAdmin ? mkEl("p", "note", t("Tweaks that need Administrator were not touched, so they were the same in both passes.")) : null;
+  const caveat = mkEl("p", "note", t("This is one scene of one game. Other scenes and games can differ. Tweaks that need a restart are not included."));
+  const acts = mkEl("div", "bn-actions");
+  const again = mkEl("button", "btn", t("Run again")); again.addEventListener("click", () => renderBenchConfig());
+  const close = mkEl("button", "btn", t("Close")); close.addEventListener("click", () => closeBench());
+  acts.append(again, close);
+  if (v.verdict === "better" && curMode() !== m.id) {
+    const keep = mkEl("button", "btn primary", t("Keep {0} on", t(m.name))); keep.addEventListener("click", async () => { keep.disabled = true; await applyMode(m, { disabled: false }); keep.textContent = t("{0} mode is on.", t(m.name)); });
+    acts.prepend(keep);
+  }
+  body.append(hero, table, runs, conf, ...(adminNote ? [adminNote] : []), caveat, acts);
+  await invoke("bench_history_add", { entry: { date: new Date().toISOString().slice(0, 16).replace("T", " "), game, mode: m.name, verdict: v.verdict, fps_a: v.a.fps_avg, fps_b: v.b.fps_avg, low_a: v.a.low1, low_b: v.b.low1, runs: results.A.length + results.B.length } }).catch(() => {});
+}
+
+function initBench() {
+  document.querySelector('.sb-item[data-modal="bench"]')?.addEventListener("click", openBench);
+  document.querySelectorAll("[data-bench-close]").forEach((e) => e.addEventListener("click", closeBench));
+  window.addEventListener("keydown", (e) => { const m = document.getElementById("modal-bench"); if (m && !m.hidden && e.key === "Escape") closeBench(); });
+}
+
+function initModes() {
+  document.querySelector('.sb-item[data-modal="modes"]')?.addEventListener("click", openModes);
+  document.querySelectorAll("#modal-modes [data-close]").forEach((e) => e.addEventListener("click", closeModes));
+  window.addEventListener("keydown", (e) => {
+    const m = document.getElementById("modal-modes"); if (!m || m.hidden) return;
+    if (e.key === "Escape") closeModes();
+    if (e.key === "Tab") { const f = [...m.querySelectorAll("button:not([disabled]), input, select")].filter((x) => x.offsetParent); if (!f.length) return; const first = f[0], last = f[f.length - 1]; if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
+  });
+  document.getElementById("mode-off")?.addEventListener("click", leaveMode);
+  const m = MODES.find((x) => x.id === curMode());
+  const badge = document.getElementById("nav-mode"); if (badge && m) { badge.hidden = false; badge.textContent = t(m.name); }
+}
+
+// ───────────────────────────── Marca "Ignition": Core, passos seguintes, navegação ─────────────────────────────
+const CORE_TICKS = 48;
+function buildCore() {
+  const svgEl = document.getElementById("core-svg"); if (!svgEl || svgEl.querySelector(".tick")) return;
+  for (let i = 0; i < CORE_TICKS; i++) {
+    const a = (i / CORE_TICKS) * Math.PI * 2 - Math.PI / 2, r1 = 80, r2 = 94;
+    const l = svg("line", { class: "tick", x1: 100 + Math.cos(a) * r1, y1: 100 + Math.sin(a) * r1, x2: 100 + Math.cos(a) * r2, y2: 100 + Math.sin(a) * r2 });
+    l.style.transitionDelay = `${i * 14}ms`;
+    svgEl.appendChild(l);
+  }
+}
+
+let coreShown = 0;
+function setCore(pct) {
+  buildCore();
+  const ticks = [...document.querySelectorAll("#core-svg .tick")];
+  const on = Math.round((pct / 100) * CORE_TICKS);
+  ticks.forEach((tk, i) => { tk.classList.toggle("on", i < on); tk.classList.toggle("hi", i >= CORE_TICKS * 0.75); });
+  const num = document.getElementById("core-num"); if (!num) return;
+  const from = coreShown, to = Math.round(pct), t0 = performance.now();
+  coreShown = to;
+  if (document.documentElement.classList.contains("reduce-motion")) { num.textContent = to; return; }
+  const step = (now) => { const k = Math.min(1, (now - t0) / 900), e = 1 - Math.pow(1 - k, 3); num.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+const ICONS = {
+  bolt: "M13 2L3 14h9l-1 8 10-12h-9l1-8z", gpu: "M4 8h16v9H4zM8 17v3M16 17v3M8 12h.01M16 12h.01", plug: "M12 3v8M6.3 7a8 8 0 1 0 11.4 0",
+  video: "M23 7l-7 5 7 5V7zM1 5h15v14H1z", chart: "M3 3v18h18M7 15l4-5 3 3 5-7", clock: "M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3 2", check: "M5 12l5 5L20 7",
+};
+function insightCard(i, idx) {
+  const b = mkEl("button", "insight"); b.type = "button"; b.style.setProperty("--i", idx); b.style.setProperty("--tone", i.tone);
+  const ic = mkEl("span", "ico"); const s = svg("svg", { viewBox: "0 0 24 24", width: 20, height: 20 }); s.appendChild(svg("path", { d: ICONS[i.icon] || ICONS.bolt })); ic.appendChild(s);
+  const tx = mkEl("div"); tx.append(mkEl("b", "", i.title), mkEl("span", "t", i.text));
+  const go = mkEl("span", "go"); const g = svg("svg", { viewBox: "0 0 24 24", width: 16, height: 16 }); g.appendChild(svg("path", { d: "M9 6l6 6-6 6" })); go.appendChild(g);
+  b.append(ic, tx, go);
+  if (i.tab === "modes") b.addEventListener("click", openModes);
+  else if (i.tab) b.addEventListener("click", () => document.querySelector(`.sb-item[data-tab="${i.tab}"]`)?.click());
+  return b;
+}
+
+let dashBusy = false;
+async function refreshDashboard() {
+  if (dashBusy) return; dashBusy = true;
+  try {
+    const safe = async (c) => { try { return await invoke(c); } catch { return null; } };
+    const [items, nv, pp, obsr, bn] = await Promise.all([safe("list_tweaks"), safe("nvidia_status"), safe("powerplan_status"), safe("obs_scan"), safe("get_bottleneck")]);
+    if (items) {
+      twItems = items;
+      const app = items.filter((i) => TW_CATS.includes(i.category) && !i.skip_reason && i.state !== "unsupported" && i.state !== "action");
+      setCore(app.length ? (app.filter((i) => i.state === "on").length / app.length) * 100 : 0);
+    }
+    const mode = MODES.find((m) => m.id === curMode());
+    const cm = document.getElementById("core-mode"); if (cm) { cm.hidden = !mode; if (mode) cm.textContent = t(mode.name); }
+    const cards = [];
+    const pending = (items || []).filter((i) => i.recommended && !i.skip_reason && i.state !== "on" && i.state !== "unsupported" && i.state !== "action" && i.category !== "Debloat");
+    if (!mode) cards.push({ icon: "bolt", tone: "#38bdf8", title: t("Pick a mode"), text: t("Gamer, Streamer, Work… Boostora sets everything up for you."), tab: "modes" });
+    if (pending.length) cards.push({ icon: "check", tone: "#10b981", title: t("{0} recommended tweaks are waiting", pending.length), text: t("Safe, reversible, and skipped if they do not suit your PC."), tab: "tweaks" });
+    if (nv && nv.available && !nv.items.every((i) => i.on)) cards.push({ icon: "gpu", tone: "#76b900", title: t("NVIDIA driver is at its defaults"), text: t("Apply the gaming profile for lower input delay. No administrator needed."), tab: "tweaks" });
+    if (pp && !pp.active) cards.push({ icon: "plug", tone: "#f59e0b", title: t("Use the Boostora power plan"), text: t("A separate plan made for gaming; your own plan stays untouched."), tab: "tweaks" });
+    if (obsr && obsr.installed && obsr.nvidia && obsr.profiles.some((p) => !p.tuned && p.hardware)) cards.push({ icon: "video", tone: "#a855f7", title: t("OBS can ask less of your GPU"), text: t("Tune the NVENC encoder for recording while you play."), tab: "apps" });
+    if (bn && BN_TEXT[bn.verdict]) cards.push({ icon: "chart", tone: "#f43f5e", title: t(BN_TEXT[bn.verdict][0]), text: t("From your last session: {0}", bn.game), tab: "ai" });
+    if (!cards.length) cards.push({ icon: "check", tone: "#10b981", title: t("Everything is set"), text: t("Your PC is tuned. Start a game and Boostora does the rest."), tab: null });
+    const box = document.getElementById("insights"); if (!box) return;
+    box.innerHTML = ""; cards.slice(0, 4).forEach((c, i) => box.appendChild(insightCard(c, i)));
+    const sub = document.getElementById("foryou-sub"); if (sub) sub.textContent = cards.length > 4 ? t("Showing 4 of {0}.", cards.length) : t("What would help your PC most right now.");
+  } finally { dashBusy = false; }
+}
+
+// The whole interface takes the colour of the active mode (overrides the theme accent).
+function applyModeTint() {
+  const m = MODES.find((x) => x.id === curMode());
+  const st = document.documentElement.style;
+  const keys = ["--accent", "--solid", "--glow", "--focus", "--on-solid"];
+  document.documentElement.dataset.mode = m ? m.id : "";
+  if (!m) { keys.forEach((k) => st.removeProperty(k)); return; }
+  const n = parseInt(m.color.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  st.setProperty("--accent", m.color);
+  st.setProperty("--solid", `color-mix(in srgb, ${m.color} 82%, #000)`);
+  st.setProperty("--focus", `color-mix(in srgb, ${m.color} 62%, #fff)`);
+  st.setProperty("--glow", `rgba(${r}, ${g}, ${b}, 0.42)`);
+  st.setProperty("--on-solid", lum > 0.5 ? "#0b0b10" : "#fff");
+}
+
+function renderModeChips() {
+  applyModeTint();
+  const box = document.getElementById("mode-chips"); if (!box) return;
+  box.innerHTML = "";
+  for (const m of MODES) {
+    const b = mkEl("button", "mode-chip"); b.type = "button"; b.style.setProperty("--mc", m.color);
+    b.setAttribute("aria-pressed", String(curMode() === m.id));
+    b.append(mkEl("i"), document.createTextNode(t(m.name)));
+    b.addEventListener("click", async () => { await openModes(); showModeDetail(m, twItems); });
+    box.appendChild(b);
+  }
+}
+
+function initSidebarPill() {
+  const side = document.querySelector(".sidebar"); if (!side) return;
+  const pill = mkEl("div", "sb-pill"); side.prepend(pill);
+  const place = () => {
+    const cur = side.querySelector('.sb-item[aria-current="page"]');
+    if (!cur || cur.classList.contains("tb-item")) { pill.classList.remove("on"); return; }
+    const sr = side.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+    pill.style.height = `${cr.height}px`; pill.style.transform = `translateY(${cr.top - sr.top + side.scrollTop}px)`; pill.classList.add("on");
+  };
+  new MutationObserver(place).observe(side, { attributes: true, subtree: true, attributeFilter: ["aria-current"] });
+  window.addEventListener("resize", place); setTimeout(place, 250); setTimeout(place, 900);
+}
+
+function initBrand() {
+  applyModeTint();
+  initBench();
+  buildCore(); renderModeChips(); initSidebarPill();
+  document.querySelector('.sb-item[data-tab="boost"]')?.addEventListener("click", () => { renderModeChips(); refreshDashboard(); });
+  setTimeout(refreshDashboard, 700);
+  setInterval(() => { if (document.getElementById("page-boost")?.classList.contains("active") && !document.hidden) refreshDashboard(); }, 60000);
+}
+
 window.addEventListener("DOMContentLoaded", () => {
+  initBrand();
+  setInterval(autoTick, 3000);
+  initModes();
+  initTweaks();
+  initTweakTools();
+  document.getElementById("btn-apply-preset")?.addEventListener("click", applyPreset);
+  document.getElementById("field-preset")?.addEventListener("change", showPresetDesc);
+  showPresetDesc();
+  document.querySelector('.sb-item[data-tab="ai"]')?.addEventListener("click", renderBottleneck);
+  window.__TAURI__?.event?.listen("bottleneck-ready", () => renderBottleneck());
   setupSettings();
   wireEvents();
   refreshStatus();

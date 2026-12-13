@@ -48,6 +48,12 @@ pub struct ActiveSessionInfo {
     /// `true` quando o jogo não tem perfil e o Boostora criou um automático (não guardado).
     #[serde(default)]
     pub auto_profile: bool,
+    /// Apps suspensas durante o jogo (Congelar apps).
+    #[serde(default)]
+    pub frozen_count: usize,
+    /// Notificações do Windows silenciadas durante a sessão.
+    #[serde(default)]
+    pub notifications_silenced: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -130,6 +136,9 @@ pub enum IpcRequest {
     SetIsolateAll { enabled: bool },
     /// Revert every change to the Windows defaults and exit (used before an update).
     Shutdown,
+    /// Benchmark baseline: while paused the daemon applies nothing to games (and undoes the active
+    /// session). Never saved: it also expires by itself after 10 minutes.
+    SetPaused { paused: bool },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

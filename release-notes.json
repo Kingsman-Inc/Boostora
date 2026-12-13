@@ -1,4 +1,28 @@
 {
+  "0.3.0": {
+    "en": [
+      "New Tweaks page: 28 reversible Windows tweaks for gaming. Each one reads the real state of your PC, saves the original value first and restores it with one click. Administrator tweaks ask for UAC once per batch.",
+      "PC scan: Boostora reads your hardware (SSD or HDD, laptop or desktop, core count, Windows version) and skips tweaks that would not help or could hurt, telling you why. It also tells you when Windows undid one of your tweaks.",
+      "Timer test: measures how long a 1 ms sleep really takes with each Windows timer setting and picks the best for your PC.",
+      "DNS test: measures the real response time of popular DNS servers and only suggests a change when one is clearly faster. Your original DNS can be restored.",
+      "Disk cleanup: temporary files, crash dumps, shader caches, thumbnails, Windows Update downloads and the Recycle Bin, with sizes shown first. Auto clean runs in the background and never while a game is running.",
+      "Free the Standby and Modified memory lists, startup program manager, removal of pre-installed Windows apps from a safe list, and restore point creation.",
+      "App Tuner: high-performance GPU for OBS, Chrome, Edge, Firefox, Brave and Steam, and high CPU priority for OBS.",
+      "Game profiles: per-game high-performance GPU, exclusive fullscreen and silenced notifications (restored when the game closes).",
+      "BIOS check: warns when your RAM runs slower than it is rated for and shows how to enable XMP/EXPO.",
+      "Bottleneck analysis: after a game session (at least a minute), Boostora shows what limited it: GPU, one CPU core, the whole CPU, RAM or VRAM, with the measured loads and what to try. It measures load, not FPS.",
+      "Profile presets: Balanced, Competitive, Extreme and Streaming fill in the profile in one click (Streaming keeps OBS out of the background list).",
+      "Fix: releasing a custom timer (for example 0.507 ms) now works.",
+      "Tweaks, latency, cleanup and apps now live in their own sections, with a category filter and an optimisation score.",
+      "NVIDIA driver profile: sets power management, pre-rendered frames and threaded optimisation in the global profile through NVAPI, with exact restore. NVIDIA only; AMD and Intel are not supported yet.",
+      "Boostora power plan: a separate gaming plan; your own plan is left untouched and comes back when you restore.",
+      "Freeze background apps: the apps you list are paused while a game runs and resume when it closes. Never touches the game, Windows or anti-cheats.",
+      "OBS encoder optimiser: backs up the OBS profile, then lowers the GPU cost of NVENC recording and streaming (NVIDIA only, OBS must be closed).",
+      "Deep debloat: 11 more official Windows settings (Copilot, Recall, Widgets, ads, web search in Start, activity history, Edge in background and more), each reversible.",
+      "New charts: resource load over time after a game session, bars for the timer, DNS and cleanup results.",
+      "Fixed: the Game Mode extras (high-performance GPU, fullscreen optimisations, silence notifications) were saved in the profile but never applied when a game started."
+    ]
+  },
   "0.2.5": {
     "en": [
       "Dashboard shows live CPU, RAM and GPU readings: load, clock speed, RAM type and speed, VRAM and GPU cores (a dash when your PC cannot report a value).",

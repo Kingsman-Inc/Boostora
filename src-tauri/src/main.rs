@@ -6,8 +6,20 @@ mod game_scan;
 mod updater;
 mod power_tools;
 mod hw_stats;
+mod tweaks;
+mod latency;
+mod dns;
+mod cleaner;
+mod debloat;
+mod bottleneck;
+mod bench;
+mod fps;
+mod nvidia;
+mod powerplan;
+mod obs;
 mod upscalers;
 mod wrappers;
+mod settings_io;
 
 use chrono::Utc;
 use boostora_ai::config_parser::analyze_config_content;
@@ -24,7 +36,7 @@ use boostora_daemon::profile_loader::ProfileRepository;
 use ipc_client::send_ipc_request;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::time::Duration;
 use tauri::{Emitter, Manager};
 
@@ -37,16 +49,91 @@ static OVERLAY_POS: AtomicU8 = AtomicU8::new(0);
 
 /// Window size = card (260 wide) + 6 px transparent padding on each side.
 const OVERLAY_PAD: f64 = 6.0;
-const OVERLAY_W: f64 = 560.0;
+const OVERLAY_W: f64 = 860.0;
 /// Window height leaves room for the "Drag to move / Done" bar shown in move mode.
-const OVERLAY_H: f64 = 96.0;
+const OVERLAY_H: f64 = 130.0;
 /// Height of the card in normal mode (used to align it to bottom corners).
 const OVERLAY_CARD_H: f64 = 62.0;
+/// Real size of the overlay card (logical px), reported by the overlay page as its content changes.
+static OVERLAY_CW: AtomicU32 = AtomicU32::new(740);
+static OVERLAY_CH: AtomicU32 = AtomicU32::new(62);
 const OVERLAY_MARGIN: f64 = 16.0;
 
 #[tauri::command]
 fn set_overlay_enabled(enabled: bool) {
     OVERLAY_ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+/// The overlay page reports the size of its card: the window follows it, and the corner the user
+/// chose stays anchored (a bottom-right overlay grows to the left and up).
+#[tauri::command]
+async fn set_overlay_size(app: tauri::AppHandle, w: f64, h: f64) {
+    let (w, h) = (w.clamp(120.0, 1400.0).ceil(), h.clamp(24.0, 400.0).ceil());
+    OVERLAY_CW.store(w as u32, Ordering::Relaxed);
+    OVERLAY_CH.store(h as u32, Ordering::Relaxed);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_size(tauri::LogicalSize::new(w + 2.0 * OVERLAY_PAD, h + 2.0 * OVERLAY_PAD));
+        if !OVERLAY_EDIT.load(Ordering::Relaxed) {
+            let _ = win.set_position(overlay_position(&app));
+        }
+    }
+}
+
+/// `true` when applying/restoring these would need a Windows administrator (UAC) prompt.
+#[tauri::command]
+fn tweaks_need_admin(ids: Vec<String>) -> bool {
+    !tweaks::is_elevated() && tweaks::needs_admin_any(&ids)
+}
+
+#[tauri::command]
+async fn bench_show(on: bool) {
+    bench::trace(&format!("bench_show {on}"));
+    bench::set_showing(on);
+}
+
+#[tauri::command]
+async fn bench_begin() {
+    bench::trace("bench_begin");
+    bench::begin();
+}
+
+#[tauri::command]
+async fn bench_end() -> bench::Summary {
+    bench::trace("bench_end");
+    bench::end()
+}
+
+#[tauri::command]
+fn bench_compare(a: Vec<bench::Summary>, b: Vec<bench::Summary>) -> bench::Verdict {
+    bench::compare(&a, &b)
+}
+
+#[tauri::command]
+fn bench_history() -> Vec<bench::HistoryEntry> {
+    bench::history(&resolve_base_dir())
+}
+
+#[tauri::command]
+fn bench_history_add(entry: bench::HistoryEntry) {
+    bench::history_add(&resolve_base_dir(), entry);
+}
+
+/// Benchmark baseline: stops/starts Boostora's own game management (in memory only).
+#[tauri::command]
+async fn set_daemon_paused(paused: bool) -> Result<(), String> {
+    bench::trace(&format!("set_daemon_paused {paused} ->"));
+    let r = match send_ipc_request(&IpcRequest::SetPaused { paused }) {
+        Ok(IpcResponse::Error { message }) => Err(message),
+        Ok(_) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    };
+    bench::trace(&format!("set_daemon_paused {paused} done {:?}", r.is_ok()));
+    r
+}
+
+#[tauri::command]
+fn get_fps() -> fps::Fps {
+    fps::read()
 }
 
 #[tauri::command]
@@ -195,8 +282,8 @@ fn overlay_origin(app: &tauri::AppHandle) -> (f64, f64) {
         })
         .unwrap_or((1920.0, 1080.0));
     // Work in card coordinates (the visible card), then convert to the padded window position.
-    let cw = OVERLAY_W - 2.0 * OVERLAY_PAD;
-    let ch = OVERLAY_CARD_H;
+    let cw = OVERLAY_CW.load(Ordering::Relaxed) as f64;
+    let ch = OVERLAY_CH.load(Ordering::Relaxed) as f64;
     let mut x = if pos == 2 || pos == 4 { mw - cw - OVERLAY_MARGIN } else { OVERLAY_MARGIN };
     // Bottom corners leave room for the taskbar, like the Launcher HUD (+48).
     let y = if pos == 3 || pos == 4 { mh - ch - OVERLAY_MARGIN - 48.0 } else { OVERLAY_MARGIN };
@@ -227,22 +314,37 @@ fn spawn_overlay_watcher(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut tick: u32 = 0;
         let mut want = false;
+        let mut misses: u32 = 0;
         loop {
         std::thread::sleep(Duration::from_millis(250));
         // The daemon is polled every ~1.5 s; position is re-checked every 250 ms.
         if tick % 6 == 0 {
-            want = OVERLAY_ENABLED.load(Ordering::Relaxed)
+            let now_want = OVERLAY_ENABLED.load(Ordering::Relaxed)
                 && matches!(
                     send_ipc_request(&IpcRequest::GetStatus),
                     Ok(IpcResponse::Status { data }) if data.active_session.is_some()
                 );
+            // A busy game can make one daemon poll fail: only hide the overlay after 3 misses in a row
+            // (otherwise it blinks and, with it, the FPS window restarts).
+            if now_want {
+                misses = 0;
+                want = true;
+            } else {
+                misses += 1;
+                if misses >= 3 || !OVERLAY_ENABLED.load(Ordering::Relaxed) {
+                    want = false;
+                }
+            }
         } else if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
             want = false;
         }
         tick = tick.wrapping_add(1);
         let editing = OVERLAY_EDIT.load(Ordering::Relaxed);
-        match (want || editing, app.get_webview_window("overlay")) {
+        let show = want || bench::showing();
+        fps::set_active(show || bench::active());
+        match (show || editing, app.get_webview_window("overlay")) {
             (true, None) => {
+                bench::trace("overlay: creating window");
                 let (x, y) = (0.0, 0.0);
                 if let Ok(w) = tauri::WebviewWindowBuilder::new(
                     &app,
@@ -273,6 +375,7 @@ fn spawn_overlay_watcher(app: tauri::AppHandle) {
                 }
             }
             (false, Some(w)) => {
+                bench::trace("overlay: closing window");
                 let _ = w.close();
             }
             _ => {}
@@ -731,6 +834,28 @@ fn save_profile_raw_toml(toml_content: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn export_settings(ui: serde_json::Value) -> Result<String, String> {
+    let profiles = list_profiles()?;
+    settings_io::build(&profiles, ui)
+}
+
+/// Checks a settings file and saves the profiles that pass. Returns what was kept, what was refused and the UI part.
+#[tauri::command]
+fn import_settings(text: String) -> Result<serde_json::Value, String> {
+    let parsed = settings_io::parse(&text)?;
+    let mut saved = Vec::new();
+    let mut rejected = parsed.rejected;
+    for p in parsed.profiles {
+        let name = p.meta.name.clone();
+        match save_profile(p) {
+            Ok(_) => saved.push(name),
+            Err(e) => rejected.push(settings_io::Rejected { what: name, reason: e }),
+        }
+    }
+    Ok(serde_json::json!({ "saved": saved, "rejected": rejected, "ui": parsed.ui }))
+}
+
+#[tauri::command]
 fn window_action(window: tauri::Window, action: String) -> Result<(), String> {
     match action.as_str() {
         "minimize" => window.minimize().map_err(|e| e.to_string()),
@@ -776,7 +901,157 @@ fn ensure_daemon_running() {
     }
 }
 
+#[tauri::command]
+fn list_tweaks() -> Vec<tweaks::TweakInfo> {
+    tweaks::list(&resolve_base_dir())
+}
+
+#[tauri::command]
+async fn timer_benchmark(restore_ms: Option<f64>) -> Result<latency::TimerReport, String> {
+    tauri::async_runtime::spawn_blocking(move || latency::timer_benchmark(restore_ms))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn dns_benchmark() -> Vec<dns::DnsResult> {
+    tauri::async_runtime::spawn_blocking(dns::benchmark).await.unwrap_or_default()
+}
+
+#[tauri::command]
+async fn dns_status() -> Result<serde_json::Value, String> {
+    let base = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        let a = dns::adapters()?;
+        Ok(serde_json::json!({ "adapters": a, "changed_by_boostora": dns::has_backup(&base) }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn scan_junk() -> Vec<cleaner::JunkItem> {
+    tauri::async_runtime::spawn_blocking(cleaner::scan).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_autoclean() -> cleaner::AutoClean {
+    cleaner::load_auto(&resolve_base_dir())
+}
+
+#[tauri::command]
+fn set_autoclean(cfg: cleaner::AutoClean) -> Result<(), String> {
+    cleaner::save_auto(&resolve_base_dir(), &cfg)
+}
+
+#[tauri::command]
+async fn list_bloat() -> Result<Vec<debloat::BloatItem>, String> {
+    tauri::async_runtime::spawn_blocking(debloat::list).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn remove_bloat(names: Vec<String>) -> Vec<debloat::RemoveResult> {
+    tauri::async_runtime::spawn_blocking(move || debloat::remove(&names)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn list_tuner_apps() -> Vec<tweaks::TunerInfo> {
+    tweaks::tuner_list(&resolve_base_dir())
+}
+
+#[tauri::command]
+async fn nvidia_status() -> nvidia::Status {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || nvidia::status(&b)).await.unwrap()
+}
+
+#[tauri::command]
+async fn nvidia_apply() -> Result<nvidia::Status, String> {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || nvidia::apply(&b)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn nvidia_revert() -> Result<nvidia::Status, String> {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || nvidia::revert(&b)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn powerplan_status() -> powerplan::Status {
+    powerplan::status(&resolve_base_dir())
+}
+
+#[tauri::command]
+async fn powerplan_create() -> Result<powerplan::Status, String> {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || powerplan::create(&b)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn powerplan_remove() -> Result<powerplan::Status, String> {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || powerplan::remove(&b)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn obs_scan() -> obs::Report {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || obs::scan(&b)).await.unwrap()
+}
+
+#[tauri::command]
+async fn obs_apply(profile: String) -> Result<obs::Report, String> {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || obs::apply(&b, &profile)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn obs_revert(profile: String) -> Result<obs::Report, String> {
+    let b = resolve_base_dir();
+    tauri::async_runtime::spawn_blocking(move || obs::revert(&b, &profile)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_bottleneck() -> Option<bottleneck::Report> {
+    bottleneck::load(&resolve_base_dir())
+}
+
+#[tauri::command]
+fn pc_scan() -> tweaks::Hw {
+    tweaks::hw().clone()
+}
+
+#[tauri::command]
+fn tweaks_is_admin() -> bool {
+    tweaks::is_elevated()
+}
+
+/// `action` = "apply" | "revert". Bloqueia no UAC, por isso corre fora da thread principal.
+#[tauri::command]
+async fn run_tweaks(action: String, ids: Vec<String>) -> Result<Vec<tweaks::TweakResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || tweaks::run(&resolve_base_dir(), &action, &ids))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn list_startup_items() -> Vec<tweaks::StartupItem> {
+    tweaks::list_startup()
+}
+
+#[tauri::command]
+fn set_startup_item(name: String, hive: String, enabled: bool) -> Result<String, String> {
+    tweaks::set_startup(&name, &hive, enabled)
+}
+
 fn main() {
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some("--tweak") {
+            std::process::exit(tweaks::helper_main(&args));
+        }
+    }
     tauri::Builder::default()
         // A second launch (shortcut, autostart) just brings the running instance to the front.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -788,6 +1063,8 @@ fn main() {
             let _ = background::setup_tray(app);
             background::spawn_hotkey(app.handle().clone());
             game_scan::spawn(app.handle().clone());
+            background::spawn_autoclean(app.handle().clone(), resolve_base_dir());
+            bottleneck::spawn(app.handle().clone(), resolve_base_dir());
             if !std::env::args().any(|a| a == "--background") {
                 background::show_main(app.handle());
             }
@@ -829,6 +1106,43 @@ fn main() {
             ai_open_ollama_download,
             get_system_telemetry,
             get_hw_stats,
+            list_tweaks,
+            pc_scan,
+            get_bottleneck,
+            nvidia_status,
+            nvidia_apply,
+            nvidia_revert,
+            get_fps,
+            bench_show,
+            bench_begin,
+            bench_end,
+            bench_compare,
+            bench_history,
+            bench_history_add,
+            export_settings,
+            import_settings,
+            set_daemon_paused,
+            tweaks_need_admin,
+            set_overlay_size,
+            powerplan_status,
+            powerplan_create,
+            powerplan_remove,
+            obs_scan,
+            obs_apply,
+            obs_revert,
+            list_bloat,
+            remove_bloat,
+            list_tuner_apps,
+            scan_junk,
+            get_autoclean,
+            set_autoclean,
+            dns_benchmark,
+            dns_status,
+            timer_benchmark,
+            tweaks_is_admin,
+            run_tweaks,
+            list_startup_items,
+            set_startup_item,
             scan_upscalers,
             wrapper_inspect,
             wrapper_install,
