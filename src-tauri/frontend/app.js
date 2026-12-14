@@ -8,7 +8,8 @@ async function invoke(cmd, args) {
 
 // In-app confirmation dialog (replaces the browser confirm()).
 // Every change that needs Windows administrator rights asks first (then Windows shows its own UAC prompt).
-async function runTw(args) {
+async function runTw(rawArgs) {
+  const { confirmed, ...args } = rawArgs; // "confirmed": the caller already showed a dialog that mentioned the UAC prompt
   let ids = args.ids || [];
   // During a benchmark started with "no Administrator": tweaks that need it are left as they are.
   if ((typeof BENCH !== "undefined" && BENCH.noAdmin) || AUTO.noAdmin) {
@@ -18,7 +19,7 @@ async function runTw(args) {
     return [...res, ...skipped.map((id) => ({ id, ok: true, message: t("Skipped (needs Administrator)") }))];
   }
   try {
-    if (await invoke("tweaks_need_admin", { ids })) {
+    if (!confirmed && await invoke("tweaks_need_admin", { ids })) {
       const ok = await askConfirm(t("This change needs administrator permission. Windows will ask you to confirm next."), { title: t("Administrator permission"), ok: t("Continue") });
       if (!ok) return ids.map((id) => ({ id, ok: false, message: t("Cancelled: administrator permission was not given.") }));
     }
@@ -1360,12 +1361,26 @@ function renderTweakSkeleton() {
   box.replaceChildren(g);
 }
 
+let twCat = "";
+const TW_CAT_INFO = {
+  Input: "Mouse, keyboard and input handling: less delay between your hand and the screen.",
+  Graphics: "GPU scheduling, fullscreen and display settings that keep frames smooth.",
+  System: "Windows background work, services and startup behaviour.",
+  Power: "Power plan and CPU settings so the PC does not slow itself down.",
+  Network: "Network card, TCP and traffic priority for lower ping and jitter.",
+  Debloat: "Telemetry, ads, suggestions and Windows features you may not want.",
+  Cleanup: "Quick cleanup actions. The full scanner is in the Cleanup tab.",
+  Apps: "Per-app tuning: overlays, hardware acceleration and CPU priority.",
+  Comfort: "Small comfort changes: animations, sounds and visual noise.",
+  Risky: "Lowers security or removes features. Apply one at a time, never in a batch.",
+};
+
 function twMatches(i) {
   if (twFilter === "recommended" && !(i.recommended && !i.skip_reason)) return false;
   if (twFilter === "on" && i.state !== "on") return false;
   if (twFilter === "off" && !(i.state === "off" || i.state === "partial")) return false;
   if (twFilter === "skipped" && !(i.skip_reason || i.state === "unsupported")) return false;
-  if (TW_ALL_CATS.includes(twFilter) && i.category !== twFilter) return false;
+  if (twCat && i.category !== twCat) return false;
   const q = twSearch.trim().toLowerCase();
   if (q) {
     const hay = `${t(i.title)} ${t(i.desc)} ${i.title} ${i.id} ${t(i.category)}`.toLowerCase();
@@ -1374,10 +1389,80 @@ function twMatches(i) {
   return true;
 }
 
+const twUsable = (i) => !i.skip_reason && i.state !== "unsupported" && i.state !== "action";
+
+// Left rail: one button per section with how many of its tweaks are already on.
+function ensureTwLayout() {
+  let lay = document.getElementById("tw-layout");
+  if (lay) return lay;
+  const list = document.getElementById("tw-list");
+  if (!list) return null;
+  lay = mkEl("div", "tw-layout"); lay.id = "tw-layout";
+  const rail = mkEl("nav", "tw-rail"); rail.id = "tw-rail"; rail.setAttribute("aria-label", t("Sections"));
+  list.parentNode.insertBefore(lay, list);
+  lay.append(rail, list);
+  return lay;
+}
+
+function renderRail() {
+  ensureTwLayout();
+  const rail = document.getElementById("tw-rail");
+  if (!rail) return;
+  const frag = document.createDocumentFragment();
+  const mkItem = (key, label, items) => {
+    const usable = items.filter(twUsable);
+    const on = usable.filter((i) => i.state === "on").length;
+    const b = mkEl("button", "tw-rail-item"); b.type = "button";
+    b.setAttribute("aria-pressed", String(twCat === key));
+    const top = mkEl("span", "tw-rail-top");
+    top.append(mkEl("strong", "", label), mkEl("em", "", key === "" ? String(items.length) : `${on}/${usable.length}`));
+    b.appendChild(top);
+    if (key !== "") {
+      const bar = mkEl("span", "tw-rail-bar"); const f = mkEl("i");
+      f.style.width = usable.length ? `${Math.round((on * 100) / usable.length)}%` : "0%";
+      bar.appendChild(f); b.appendChild(bar);
+    }
+    b.addEventListener("click", () => { twCat = key; renderTweaks(); });
+    return b;
+  };
+  frag.appendChild(mkItem("", t("All sections"), twItems));
+  for (const c of TW_ALL_CATS) { const its = twItems.filter((i) => i.category === c); if (its.length) frag.appendChild(mkItem(c, t(c), its)); }
+  rail.replaceChildren(frag);
+}
+
+// Header of one section: what it does, how far along it is, and the two buttons that act on the rows shown below it.
+function twGroupHead(cat, rows) {
+  const head = mkEl("div", "tw-ghead");
+  const left = mkEl("div", "tw-ghead-l");
+  left.append(mkEl("h2", "", t(cat)), mkEl("p", "note", t(TW_CAT_INFO[cat] || "")));
+  const side = mkEl("div", "tw-ghead-r");
+  const usable = rows.filter(twUsable);
+  const on = usable.filter((i) => i.state === "on").length;
+  if (usable.length) side.appendChild(mkEl("span", "tw-tag" + (on === usable.length ? " on" : ""), t("{0} of {1} on", on, usable.length)));
+  if (cat !== "Risky") {
+    const ids = rows.map((i) => i.id);
+    const n = twApplicable(ids).length;
+    if (n) {
+      const b = mkEl("button", "btn sm primary", t("Apply all ({0})", n)); b.type = "button";
+      b.addEventListener("click", () => twBatch(t(cat), ids));
+      side.appendChild(b);
+    }
+    const undo = rows.filter((i) => i.has_backup && twUsable(i)).map((i) => i.id);
+    if (undo.length) {
+      const u = mkEl("button", "btn sm", t("Undo section ({0})", undo.length)); u.type = "button";
+      u.addEventListener("click", () => twUndoIds(t(cat), undo));
+      side.appendChild(u);
+    }
+  }
+  head.append(left, side);
+  return head;
+}
+
 // Builds the page from twItems, with no waiting on Windows. The new DOM replaces the old in one step, so scroll and layout do not jump.
 function renderTweaks(flash = new Set()) {
   renderPresets();
   renderFilters();
+  renderRail();
   const mk = (i) => { const r = twRow(i); if (flash.has(i.id)) r.classList.add("tw-flash"); return r; };
   const quick = document.getElementById("tw-list-cleanup");
   if (quick) quick.replaceChildren(...twItems.filter((x) => x.category === "Cleanup").map(mk));
@@ -1392,11 +1477,7 @@ function renderTweaks(flash = new Set()) {
     shown += rows.length;
     const g = document.createElement("div");
     g.className = "tw-group" + (twFirstPaint ? " tw-enter" : "");
-    const h = document.createElement("h2");
-    h.textContent = `${t(cat)} · ${rows.length}`;
-    g.appendChild(h);
-    const sectionBtn = twSectionBtn(cat);
-    if (sectionBtn) { h.style.display = "flex"; h.style.alignItems = "center"; h.style.gap = "12px"; h.appendChild(sectionBtn); }
+    g.appendChild(twGroupHead(cat, rows));
     for (const i of rows) g.appendChild(mk(i));
     frag.appendChild(g);
   }
@@ -1404,6 +1485,7 @@ function renderTweaks(flash = new Set()) {
   if (box) box.replaceChildren(frag);
   if (twItems.length) twFirstPaint = false;
   renderScore();
+  renderPickers();
 }
 
 function renderFilters() {
@@ -1418,14 +1500,12 @@ function renderFilters() {
     search.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { twSearch = search.value; renderTweaks(); }, 120); });
     bar.parentNode.insertBefore(search, bar);
   }
-  const has = (c) => twItems.filter((i) => i.category === c).length;
   const defs = [
     ["all", t("All"), twItems.length],
     ["recommended", t("Recommended"), twItems.filter((i) => i.recommended && !i.skip_reason).length],
     ["on", t("On"), twItems.filter((i) => i.state === "on").length],
     ["off", t("Off"), twItems.filter((i) => i.state === "off" || i.state === "partial").length],
     ["skipped", t("Not for this PC"), twItems.filter((i) => i.skip_reason || i.state === "unsupported").length],
-    ...TW_ALL_CATS.map((c) => [c, t(c), has(c)]),
   ];
   const frag = document.createDocumentFragment();
   for (const [key, label, n] of defs) {
@@ -1524,10 +1604,10 @@ async function twRunQuiet(action, ids) {
   } catch (e) { showToast(t("Error: {0}", e)); return false; }
 }
 
-async function twRun(action, ids, btn) {
+async function twRun(action, ids, btn, confirmed = false) {
   if (btn) { btn.disabled = true; btn.textContent = t("Applying…"); }
   try {
-    const res = await runTw({ action, ids });
+    const res = await runTw({ action, ids, confirmed });
     const failed = res.filter((r) => !r.ok);
     if (res.length === 1) showToast(t(res[0].message));
     else showToast(failed.length ? `${res.length - failed.length}/${res.length} · ${t(failed[0].message)}` : `${res.length}/${res.length} ✓`);
@@ -1566,7 +1646,7 @@ async function twBatch(name, ids) {
     t("You can undo the whole batch afterwards with one click.");
   if (!(await askConfirm(msg, { title: name, ok: t("Apply {0}", todo.length) }))) return;
   let res;
-  try { res = await runTw({ action: "apply", ids: todo.map((i) => i.id) }); } catch (e) { showToast(t("Error: {0}", e)); return; }
+  try { res = await runTw({ action: "apply", ids: todo.map((i) => i.id), confirmed: true }); } catch (e) { showToast(t("Error: {0}", e)); return; }
   const okIds = res.filter((r) => r.ok).map((r) => r.id);
   const failed = res.filter((r) => !r.ok);
   if (okIds.length) { try { localStorage.setItem(TW_LAST_BATCH, JSON.stringify({ name, ids: okIds, at: Date.now() })); } catch { /* storage unavailable */ } }
@@ -1583,18 +1663,82 @@ async function twUndoBatch() {
   const ids = b.ids.filter((id) => twItems.some((i) => i.id === id && i.has_backup));
   try { localStorage.removeItem(TW_LAST_BATCH); } catch { /* ignore */ }
   if (!ids.length) { showToast(t("Nothing to undo.")); twRefreshSome(b.ids); return; }
-  await twRun("revert", ids);
+  await twRun("revert", ids, null, true);
 }
 
-function twSectionBtn(cat) {
-  if (cat === "Risky") return null;
-  const ids = twItems.filter((i) => i.category === cat).map((i) => i.id);
-  const n = twApplicable(ids).length;
-  if (!n) return null;
-  const b = mkEl("button", "btn sm", t("Apply all ({0})", n));
-  b.type = "button"; b.style.marginLeft = "auto";
-  b.addEventListener("click", () => twBatch(t(cat), ids));
-  return b;
+// Undo a list of tweaks after showing which ones. One UAC prompt at most.
+async function twUndoIds(name, ids) {
+  const items = twItems.filter((i) => ids.includes(i.id) && i.has_backup);
+  if (!items.length) { showToast(t("Nothing to undo.")); return; }
+  const msg = `${t("{0} tweaks will go back to how they were:", items.length)}\n${items.map((i) => "• " + t(i.title)).join("\n")}`;
+  if (!(await askConfirm(msg, { title: name, ok: t("Undo {0}", items.length) }))) return;
+  await twRun("revert", items.map((i) => i.id), null, true);
+}
+
+// ───────────── Pick-and-apply lists (Latency & network page) ─────────────
+const LAT_IDS = ["input_queue", "global_timer", "dynamic_tick_off", "msi_gpu", "mpo_off", "foreground_boost", "mouse_accel", "keyboard_fast", "sticky_keys_off", "vrr_windowed", "power_throttling", "hags"];
+const latIds = () => LAT_IDS.filter((id) => twItems.some((i) => i.id === id));
+const netIds = () => [...new Set([...twItems.filter((i) => i.category === "Network").map((i) => i.id), "delivery_off"])].filter((id) => twItems.some((i) => i.id === id));
+const PICKERS = [["lat-picker", latIds, "Latency"], ["net-picker", netIds, "Network"]];
+const pickSel = {};
+const pickInit = new Set();
+const pickable = (i) => twUsable(i) && i.category !== "Risky";
+
+function renderPickers() { for (const [host, fn, name] of PICKERS) renderPicker(host, fn(), t(name)); }
+
+function pickedIds(host) {
+  const sel = pickSel[host] || new Set();
+  return [...sel].filter((id) => twItems.some((i) => i.id === id && pickable(i)));
+}
+
+function renderPicker(hostId, ids, name) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  if (!twItems.length) { host.replaceChildren(mkEl("p", "note", t("Loading…"))); return; }
+  const items = ids.map((id) => twItems.find((i) => i.id === id)).filter(Boolean);
+  const sel = (pickSel[hostId] ||= new Set());
+  if (!pickInit.has(hostId)) { pickInit.add(hostId); items.filter((i) => pickable(i) && i.state !== "on").forEach((i) => sel.add(i.id)); }
+  const toApply = () => items.filter((i) => sel.has(i.id) && pickable(i) && i.state !== "on");
+  const toUndo = () => items.filter((i) => sel.has(i.id) && i.state === "on" && i.has_backup);
+  const bar = mkEl("div", "pk-bar");
+  const bApply = mkEl("button", "btn sm primary"); bApply.type = "button";
+  const bUndo = mkEl("button", "btn sm"); bUndo.type = "button";
+  const bAll = mkEl("button", "btn sm ghost", t("Select all")); bAll.type = "button";
+  const bNone = mkEl("button", "btn sm ghost", t("Select none")); bNone.type = "button";
+  const paint = () => {
+    const a = toApply().length, u = toUndo().length;
+    bApply.textContent = t("Apply selected ({0})", a); bApply.disabled = !a;
+    bUndo.textContent = t("Undo selected ({0})", u); bUndo.hidden = !u;
+  };
+  const rows = mkEl("div", "pk-list");
+  for (const i of items) {
+    const row = mkEl("label", "pk-row" + (pickable(i) ? "" : " dis"));
+    const cb = mkEl("input"); cb.type = "checkbox";
+    cb.checked = sel.has(i.id) && pickable(i);
+    cb.disabled = !pickable(i) || (i.state === "on" && !i.has_backup);
+    cb.setAttribute("aria-label", t(i.title));
+    cb.addEventListener("change", () => { cb.checked ? sel.add(i.id) : sel.delete(i.id); paint(); });
+    const main = mkEl("div", "pk-main");
+    main.append(mkEl("strong", "", t(i.title)), mkEl("p", "", t(i.desc)));
+    const tags = mkEl("div", "tw-tags");
+    const tag = (txt, cls = "") => tags.appendChild(mkEl("span", `tw-tag ${cls}`, txt));
+    tag(twStateLabel(i), i.state === "on" ? "on" : "");
+    if (i.state === "on" && !i.has_backup) tag(t("Already on in Windows: nothing to restore"));
+    if (i.skip_reason) tag(t("Skipped for your PC: {0}", t(i.skip_reason)));
+    if (i.recommended && !i.skip_reason) tag(t("Recommended"), "rec");
+    if (i.admin) tag(t("Needs Administrator (UAC prompt)"));
+    if (i.reboot) tag(t("Restart needed"));
+    main.appendChild(tags);
+    row.append(cb, main);
+    rows.appendChild(row);
+  }
+  bAll.addEventListener("click", () => { items.filter(pickable).forEach((i) => { if (!(i.state === "on" && !i.has_backup)) sel.add(i.id); }); renderPicker(hostId, ids, name); });
+  bNone.addEventListener("click", () => { sel.clear(); renderPicker(hostId, ids, name); });
+  bApply.addEventListener("click", () => twBatch(name, toApply().map((i) => i.id)));
+  bUndo.addEventListener("click", () => twUndoIds(name, toUndo().map((i) => i.id)));
+  bar.append(bApply, bUndo, bAll, bNone);
+  host.replaceChildren(rows, bar);
+  paint();
 }
 
 function renderPresets() {
@@ -1734,58 +1878,175 @@ async function renderAutoClean() {
   en.onchange = save; iv.onchange = save;
 }
 
-async function runCleanScan(btn) {
-  btn.disabled = true; btn.textContent = t("Applying…");
-  const out = document.getElementById("cl-out");
+// ───────────── Cleanup: scan, see what each item is, clean what is safe ─────────────
+let clBusy = false, clLastScan = 0;
+
+async function runCleanScan(btn, prevTotal = null) {
+  if (clBusy) return;
+  clBusy = true;
+  const out = document.getElementById("cl-out"), sum = document.getElementById("cl-summary");
+  btn.disabled = true; btn.textContent = t("Scanning…");
+  if (!out.children.length) out.replaceChildren(mkEl("p", "note", t("Scanning…")));
   try {
-    const items = await invoke("scan_junk");
-    out.innerHTML = "";
-    const checks = [];
-    const cmax = Math.max(...items.map((i) => i.bytes), 1);
-    for (const it of items) {
-      const row = mkEl("div", "tw-su");
-      const cb = mkEl("input"); cb.type = "checkbox"; cb.checked = it.bytes > 0; cb.disabled = it.bytes === 0; cb.setAttribute("aria-label", t(it.label));
-      checks.push([cb, it]);
-      row.append(cb, mkEl("strong", "", t(it.label)), mkEl("code", "", it.admin ? t("Needs Administrator (UAC prompt)") : ""), barEl(it.bytes, cmax, false), mkEl("span", "tw-tag", fmtMB(it.bytes)));
-      out.appendChild(row);
-    }
+    const items = (await invoke("scan_junk")).sort((a, b) => b.bytes - a.bytes);
+    clLastScan = Date.now();
     const total = items.reduce((a, i) => a + i.bytes, 0);
-    out.appendChild(mkEl("p", "note", t("Total that can be removed: {0}", fmtMB(total))));
-    const go = mkEl("button", "btn sm primary", t("Clean selected"));
-    go.addEventListener("click", async () => {
-      const ids = checks.filter(([c]) => c.checked).map(([, i]) => `clean:${i.id}`);
-      if (!ids.length) return;
-      go.disabled = true;
-      try { const r = await runTw({ action: "apply", ids }); showToast(r.map((x) => t(x.message)).join(" · ")); } catch (e) { showToast(t("Error: {0}", e)); }
-      runCleanScan(btn);
-    });
-    out.appendChild(go);
+    const safeTotal = items.filter((i) => i.safe).reduce((a, i) => a + i.bytes, 0);
+    const sel = new Set(items.filter((i) => i.safe && i.bytes > 0).map((i) => i.id));
+    const cmax = Math.max(...items.map((i) => i.bytes), 1);
+
+    const sumBox = mkEl("div", "cl-sum");
+    const big = mkEl("div", "cl-big"); big.append(mkEl("strong", "", fmtMB(total)), mkEl("span", "", t("can be removed")));
+    const small = mkEl("div", "cl-small");
+    small.appendChild(mkEl("span", "tw-tag on", t("{0} safe: they rebuild themselves", fmtMB(safeTotal))));
+    if (prevTotal != null && prevTotal > total) small.appendChild(mkEl("span", "tw-tag rec", t("Freed {0}", fmtMB(prevTotal - total))));
+    sumBox.append(big, small);
+    sum.replaceChildren(sumBox);
+
+    const rows = mkEl("div", "pk-list");
+    const bSafe = mkEl("button", "btn sm primary"); bSafe.type = "button";
+    const bSel = mkEl("button", "btn sm"); bSel.type = "button";
+    const paint = () => {
+      const picked = items.filter((i) => sel.has(i.id));
+      bSel.textContent = t("Clean selected ({0} · {1})", picked.length, fmtMB(picked.reduce((a, i) => a + i.bytes, 0)));
+      bSel.disabled = !picked.length;
+      const safeN = items.filter((i) => i.safe && i.bytes > 0);
+      bSafe.textContent = t("Clean the safe ones ({0})", fmtMB(safeN.reduce((a, i) => a + i.bytes, 0)));
+      bSafe.disabled = !safeN.length;
+    };
+    for (const it of items) {
+      const row = mkEl("label", "pk-row" + (it.bytes === 0 ? " dis" : ""));
+      const cb = mkEl("input"); cb.type = "checkbox"; cb.checked = sel.has(it.id); cb.disabled = it.bytes === 0;
+      cb.setAttribute("aria-label", t(it.label));
+      cb.addEventListener("change", () => { cb.checked ? sel.add(it.id) : sel.delete(it.id); paint(); });
+      const main = mkEl("div", "pk-main");
+      main.append(mkEl("strong", "", t(it.label)), mkEl("p", "", t(it.desc)), barEl(it.bytes, cmax, false));
+      const tags = mkEl("div", "tw-tags");
+      tags.appendChild(mkEl("span", "tw-tag" + (it.safe ? " on" : " warn"), it.safe ? t("Safe") : t("Optional: not rebuilt")));
+      if (it.admin) tags.appendChild(mkEl("span", "tw-tag", t("Needs Administrator (UAC prompt)")));
+      main.appendChild(tags);
+      row.append(cb, main, mkEl("span", "pk-size", it.bytes === 0 ? t("Nothing to clean") : fmtMB(it.bytes)));
+      rows.appendChild(row);
+    }
+    const doClean = async (picked) => {
+      if (!picked.length) return;
+      const optional = picked.filter((i) => !i.safe);
+      if (optional.length && !(await askConfirm(`${t("These are not rebuilt automatically:")}\n${optional.map((i) => "• " + t(i.label)).join("\n")}`, { title: t("Clean"), ok: t("Clean"), danger: true }))) return;
+      const ids = picked.map((i) => `clean:${i.id}`);
+      bSafe.disabled = bSel.disabled = true;
+      try {
+        const r = await runTw({ action: "apply", ids, confirmed: false });
+        const bad = r.filter((x) => !x.ok);
+        showToast(bad.length ? `${r.length - bad.length}/${r.length} · ${t(bad[0].message)}` : `${r.length}/${r.length} ✓`);
+      } catch (e) { showToast(t("Error: {0}", e)); }
+      clBusy = false;
+      runCleanScan(btn, total);
+    };
+    bSafe.addEventListener("click", () => doClean(items.filter((i) => i.safe && i.bytes > 0)));
+    bSel.addEventListener("click", () => doClean(items.filter((i) => sel.has(i.id))));
+    const bar = mkEl("div", "pk-bar"); bar.append(bSafe, bSel);
+    out.replaceChildren(rows, bar);
+    paint();
   } catch (e) { showToast(t("Error: {0}", e)); }
-  btn.disabled = false; btn.textContent = t("Scan");
+  btn.disabled = false; btn.textContent = t("Scan again");
+  clBusy = false;
 }
 
-async function renderTuner() {
-  const out = document.getElementById("at-out");
-  let apps = [];
-  try { apps = await invoke("list_tuner_apps"); } catch { return; }
-  out.innerHTML = "";
-  const found = apps.filter((a) => a.found);
-  if (!found.length) { out.textContent = t("None of the supported apps were found on this PC."); return; }
-  for (const a of found) {
-    const row = mkEl("div", "tw-su");
-    row.append(mkEl("strong", "", a.title));
-    const mk = (label, state, hasBackup, id) => {
-      const b = mkEl("button", "btn sm" + (state === "on" ? "" : " primary"), state === "on" ? `${label} ✓ — ${t("Restore")}` : label);
-      b.addEventListener("click", async () => {
-        const act = state === "on" ? "revert" : "apply";
-        try { const r = await runTw({ action: act, ids: [id] }); showToast(t(r[0].message)); } catch (e) { showToast(t("Error: {0}", e)); }
-        renderTuner();
-      });
-      row.appendChild(b);
-    };
-    mk(t("High-performance GPU"), a.gpu, a.gpu_backup, `app_gpu:${a.key}`);
-    if (a.priority_supported) mk(t("High CPU priority") + " (UAC)", a.prio, a.prio_backup, `app_prio:${a.key}`);
-    out.appendChild(row);
+// ───────────── Apps optimizer: everything that can be tuned per installed app, in one card ─────────────
+const APP_BUNDLES = [
+  { key: "steam", title: "Steam", tuner: "steam", ids: ["steam_overlay_off"] },
+  { key: "discord", title: "Discord", ids: ["discord_hw_off"] },
+  { key: "obs", title: "OBS / Streamlabs", tuner: "obs", ids: ["prio_obs", "obs_lite"] },
+  { key: "chrome", title: "Google Chrome", tuner: "chrome", ids: ["chrome_bg_off"] },
+  { key: "edge", title: "Microsoft Edge", tuner: "edge", ids: ["edge_bg_off"] },
+  { key: "brave", title: "Brave", tuner: "brave", ids: ["brave_bg_off"] },
+  { key: "firefox", title: "Firefox", tuner: "firefox", ids: [] },
+  { key: "browsers", title: "Browsers: shared settings", ids: ["browser_perf", "browser_telemetry_off"], always: true, note: "Only the browsers installed on this PC are changed." },
+  { key: "creative", title: "Video, design and code apps", ids: ["prio_video", "prio_design", "prio_dev"], always: true, note: "Only the apps installed on this PC are changed." },
+];
+
+// Entries of one app: the GPU choice (per-app, from the tuner) and the catalog tweaks. Each has the id the engine understands.
+function appEntries(b, tuner) {
+  const out = [];
+  const a = b.tuner ? tuner.find((x) => x.key === b.tuner && x.found) : null;
+  if (a && a.gpu !== "unsupported") out.push({ id: `app_gpu:${a.key}`, label: "Use the high-performance GPU", desc: "Windows runs this app on the dedicated graphics card instead of the integrated one.", on: a.gpu === "on", backup: !!a.gpu_backup, admin: false, reboot: false });
+  for (const id of b.ids) {
+    const i = twItems.find((x) => x.id === id);
+    if (!i || i.skip_reason || i.state === "unsupported") continue;
+    out.push({ id, label: i.title, desc: i.desc, on: i.state === "on", backup: i.has_backup, admin: i.admin, reboot: i.reboot });
+  }
+  return out;
+}
+
+async function appBatch(name, entries, action) {
+  const todo = action === "apply" ? entries.filter((e) => !e.on) : entries.filter((e) => e.on && e.backup);
+  if (!todo.length) { showToast(action === "apply" ? t("Nothing to apply: everything here is already on or not available on your PC.") : t("Nothing to undo.")); return; }
+  const admin = todo.filter((e) => e.admin).length;
+  const msg = `${action === "apply" ? t("{0} tweaks will be applied:", todo.length) : t("{0} tweaks will go back to how they were:", todo.length)}\n${todo.map((e) => "• " + t(e.label)).join("\n")}` +
+    (action === "apply" && admin ? `\n\n${t("{0} need administrator permission (one UAC prompt).", admin)}` : "");
+  if (!(await askConfirm(msg, { title: name, ok: action === "apply" ? t("Apply {0}", todo.length) : t("Undo {0}", todo.length) }))) return;
+  try {
+    const r = await runTw({ action, ids: todo.map((e) => e.id), confirmed: true });
+    const bad = r.filter((x) => !x.ok);
+    showToast(bad.length ? `${r.length - bad.length}/${r.length} · ${t(bad[0].message)}` : `${r.length}/${r.length} ✓`);
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  await twRefreshSome(todo.map((e) => e.id).filter((id) => !id.includes(":")));
+  renderApps();
+}
+
+async function renderApps() {
+  const out = document.getElementById("ao-out");
+  if (!out) return;
+  let tuner = [];
+  try { tuner = await invoke("list_tuner_apps"); } catch { /* the catalog entries still work */ }
+  if (!twItems.length) await refreshTweaks();
+  const cards = [];
+  for (const b of APP_BUNDLES) {
+    const entries = appEntries(b, tuner);
+    const present = b.always || (b.tuner && tuner.some((x) => x.key === b.tuner && x.found)) || entries.length;
+    if (!present || !entries.length) continue;
+    cards.push([b, entries]);
+  }
+  if (!cards.length) { out.replaceChildren(mkEl("p", "note", t("None of the supported apps were found on this PC."))); return; }
+  const grid = mkEl("div", "ao-grid");
+  const all = [];
+  for (const [b, entries] of cards) {
+    all.push(...entries);
+    const card = mkEl("div", "ao-card");
+    const on = entries.filter((e) => e.on).length;
+    const head = mkEl("div", "ao-head");
+    head.append(mkEl("strong", "", t(b.title)), mkEl("span", "tw-tag" + (on === entries.length ? " on" : ""), t("{0} of {1} on", on, entries.length)));
+    card.appendChild(head);
+    if (b.note) card.appendChild(mkEl("p", "note", t(b.note)));
+    const list = mkEl("ul", "ao-list");
+    for (const e of entries) {
+      const li = mkEl("li", e.on ? "on" : "");
+      li.append(mkEl("span", "ao-dot"), mkEl("span", "", t(e.label)));
+      li.title = t(e.desc);
+      if (e.admin) li.appendChild(mkEl("em", "", "UAC"));
+      list.appendChild(li);
+    }
+    card.appendChild(list);
+    const row = mkEl("div", "btn-row");
+    const todo = entries.filter((e) => !e.on).length;
+    const bo = mkEl("button", "btn sm primary", todo ? t("Optimize this app ({0})", todo) : t("Optimized")); bo.type = "button"; bo.disabled = !todo;
+    bo.addEventListener("click", () => appBatch(t(b.title), entries, "apply"));
+    row.appendChild(bo);
+    if (entries.some((e) => e.on && e.backup)) {
+      const bu = mkEl("button", "btn sm", t("Undo")); bu.type = "button";
+      bu.addEventListener("click", () => appBatch(t(b.title), entries, "revert"));
+      row.appendChild(bu);
+    }
+    card.appendChild(row);
+    grid.appendChild(card);
+  }
+  out.replaceChildren(grid);
+  const allBtn = document.getElementById("ao-all");
+  if (allBtn) {
+    const todo = all.filter((e) => !e.on).length;
+    allBtn.textContent = todo ? t("Optimize all apps ({0})", todo) : t("All apps optimized");
+    allBtn.disabled = !todo;
+    allBtn.onclick = () => appBatch(t("Apps"), all, "apply");
   }
 }
 
@@ -1822,14 +2083,213 @@ async function runBloatScan(btn) {
   btn.disabled = false; btn.textContent = t("Find apps");
 }
 
+// ───────────── Connection test (TCP latency, jitter, loss) with before/after ─────────────
+const NET_KEY = "boostora.netProbe";
+
+function netSummary(res) {
+  const ok = res.filter((r) => r.sent - r.lost > 0);
+  const sent = res.reduce((a, r) => a + r.sent, 0), lost = res.reduce((a, r) => a + r.lost, 0);
+  const avg = ok.length ? ok.reduce((a, r) => a + r.avg_ms, 0) / ok.length : null;
+  const jit = ok.length ? ok.reduce((a, r) => a + r.jitter_ms, 0) / ok.length : null;
+  return { avg, jitter: jit, loss: sent ? (lost * 100) / sent : 0, at: Date.now() };
+}
+
+async function runNetProbe(btn) {
+  btn.disabled = true; btn.textContent = t("Testing…");
+  const out = document.getElementById("net-out");
+  try {
+    const res = await invoke("net_probe");
+    const now = netSummary(res);
+    let prev = null;
+    try { prev = JSON.parse(localStorage.getItem(NET_KEY) || "null"); } catch { /* ignore */ }
+    try { localStorage.setItem(NET_KEY, JSON.stringify(now)); } catch { /* ignore */ }
+    const frag = document.createDocumentFragment();
+    const best = Math.min(...res.filter((r) => r.sent - r.lost > 0).map((r) => r.avg_ms));
+    const amax = Math.max(...res.map((r) => r.avg_ms || 0), 1);
+    for (const r of res) {
+      const row = mkEl("div", "tw-su");
+      const answered = r.sent - r.lost > 0;
+      row.append(mkEl("strong", "", r.name), mkEl("code", "", r.target),
+        barEl(answered ? r.avg_ms : 0, amax, answered && r.avg_ms === best),
+        mkEl("span", "tw-tag" + (answered && r.avg_ms === best ? " on" : ""), answered ? `${r.avg_ms.toFixed(1)} ms` : t("no answer")),
+        mkEl("span", "tw-tag", `${t("jitter")} ${r.jitter_ms.toFixed(1)} ms`),
+        mkEl("span", "tw-tag" + (r.lost ? " warn" : ""), `${t("lost")} ${r.lost}/${r.sent}`));
+      frag.appendChild(row);
+    }
+    if (now.avg != null) {
+      const line = `${t("Average")} ${now.avg.toFixed(1)} ms · ${t("jitter")} ${now.jitter.toFixed(1)} ms · ${t("lost")} ${now.loss.toFixed(0)}%`;
+      frag.appendChild(mkEl("p", "note", line));
+      if (prev && prev.avg != null) {
+        const d = now.avg - prev.avg;
+        frag.appendChild(mkEl("p", "note", t("Last test: {0} ms · jitter {1} ms · {2}", prev.avg.toFixed(1), prev.jitter.toFixed(1), Math.abs(d) < 1 ? t("about the same") : d < 0 ? t("{0} ms faster now", Math.abs(d).toFixed(1)) : t("{0} ms slower now", d.toFixed(1)))));
+      }
+      frag.appendChild(mkEl("p", "note", t("Network results vary from second to second. Run it a few times before and after to compare.")));
+    } else {
+      frag.appendChild(mkEl("p", "note", t("No server answered. Check your connection.")));
+    }
+    out.replaceChildren(frag);
+  } catch (e) { showToast(t("Error: {0}", e)); }
+  btn.disabled = false; btn.textContent = t("Test connection");
+}
+
+// ───────────── Optimize everything: scan, plan, one run, one undo ─────────────
+const OPT_AUTO = "boostora.optAuto", OPT_LAST = "boostora.lastOptimize";
+let optBusy = false;
+
+async function optBuildPlan() {
+  const [tw, junk, tuner] = await Promise.all([invoke("list_tweaks"), invoke("scan_junk"), invoke("list_tuner_apps").catch(() => [])]);
+  twItems = tw;
+  const byId = new Map(tw.map((i) => [i.id, i]));
+  const sel = (i) => pickable(i) && i.state !== "on";
+  const groups = [];
+  const safeJunk = junk.filter((j) => j.safe && j.bytes > 0);
+  if (safeJunk.length) groups.push({ key: "clean", title: "Clean junk files", desc: "Only items that rebuild themselves.", on: true,
+    rows: safeJunk.map((j) => ({ id: `clean:${j.id}`, label: j.label, extra: fmtMB(j.bytes), admin: j.admin })), size: safeJunk.reduce((a, j) => a + j.bytes, 0) });
+  const rec = tw.filter((i) => sel(i) && i.recommended && i.category !== "Debloat" && i.category !== "Cleanup");
+  if (rec.length) groups.push({ key: "tweaks", title: "Recommended tweaks", desc: "The ones Boostora marks as recommended for this PC.", on: true, rows: rec.map((i) => ({ id: i.id, label: i.title, admin: i.admin, reboot: i.reboot })) });
+  const used = new Set(rec.map((i) => i.id));
+  const extra = [...new Set([...latIds(), ...netIds()])].map((id) => byId.get(id)).filter((i) => i && sel(i) && !used.has(i.id));
+  if (extra.length) groups.push({ key: "latnet", title: "Extra latency and network tweaks", desc: "Lower input delay and ping. Off by default: tick it if you play competitive games.", on: false, rows: extra.map((i) => ({ id: i.id, label: i.title, admin: i.admin, reboot: i.reboot })) });
+  const appRows = [];
+  for (const b of APP_BUNDLES) for (const e of appEntries(b, tuner)) if (!e.on && !appRows.some((r) => r.id === e.id)) appRows.push({ id: e.id, label: `${b.title}: ${e.label}`, admin: e.admin, reboot: e.reboot });
+  if (appRows.length) groups.push({ key: "apps", title: "Optimize installed apps", desc: "GPU choice, overlays, hardware acceleration and CPU priority for the apps found here.", on: true, rows: appRows });
+  const deb = tw.filter((i) => sel(i) && i.recommended && i.category === "Debloat");
+  if (deb.length) groups.push({ key: "debloat", title: "Privacy and debloat", desc: "Telemetry, ads and suggestions. Off by default: it changes Windows behaviour more.", on: false, rows: deb.map((i) => ({ id: i.id, label: i.title, admin: i.admin, reboot: i.reboot })) });
+  return groups;
+}
+
+function optModal(show) {
+  const m = document.getElementById("modal-opt");
+  if (!m) return null;
+  if (show) { modalReturn = document.activeElement; m.hidden = false; document.body.classList.add("modal-open"); }
+  else if (!m.hidden && !optBusy) { m.hidden = true; document.body.classList.remove("modal-open"); modalReturn?.focus?.(); }
+  return m;
+}
+
+async function openOptimize() {
+  if (optBusy) { optModal(true); return; }
+  const body = document.getElementById("opt-body");
+  if (!optModal(true)) return;
+  body.replaceChildren(mkEl("p", "note", t("Scanning your PC…")));
+  let groups;
+  try { groups = await optBuildPlan(); } catch (e) { body.replaceChildren(mkEl("p", "note", t("Error: {0}", e))); return; }
+  if (!groups.length) { body.replaceChildren(mkEl("p", "note", t("Everything is already optimized. Nothing to do.")), optCloseRow()); return; }
+  const auto = localStorage.getItem(OPT_AUTO) === "1";
+  if (auto) { optRun(groups.filter((g) => g.on), true); return; }
+  optReview(groups);
+}
+
+function optCloseRow() {
+  const row = mkEl("div", "btn-row"); row.style.marginTop = "14px";
+  const c = mkEl("button", "btn", t("Close")); c.type = "button"; c.addEventListener("click", () => optModal(false));
+  row.appendChild(c); return row;
+}
+
+function optReview(groups) {
+  const body = document.getElementById("opt-body");
+  const chosen = new Map(groups.map((g) => [g.key, g.on]));
+  const wrap = mkEl("div", "opt-groups");
+  const foot = mkEl("div", "opt-foot");
+  const info = mkEl("p", "note");
+  const rp = mkEl("label", "opt-check"); const rpc = mkEl("input"); rpc.type = "checkbox"; rpc.checked = true;
+  rp.append(rpc, mkEl("span", "", t("Create a restore point first (Windows allows one every 24 hours)")));
+  const au = mkEl("label", "opt-check"); const auc = mkEl("input"); auc.type = "checkbox"; auc.checked = false;
+  au.append(auc, mkEl("span", "", t("Next time, do this automatically without asking")));
+  const go = mkEl("button", "btn primary", ""); go.type = "button";
+  const cancel = mkEl("button", "btn", t("Cancel")); cancel.type = "button"; cancel.addEventListener("click", () => optModal(false));
+  const picked = () => groups.filter((g) => chosen.get(g.key));
+  const paint = () => {
+    const rows = picked().flatMap((g) => g.rows);
+    const admin = rows.filter((r) => r.admin).length, reboot = rows.filter((r) => r.reboot).length;
+    info.textContent = `${t("{0} changes", rows.length)}` + (admin ? ` · ${t("{0} need administrator permission (one UAC prompt).", admin)}` : "") + (reboot ? ` · ${t("{0} need a restart.", reboot)}` : "");
+    go.textContent = t("Optimize now ({0})", rows.length); go.disabled = !rows.length;
+  };
+  for (const g of groups) {
+    const box = mkEl("details", "opt-group");
+    const sum = mkEl("summary");
+    const cb = mkEl("input"); cb.type = "checkbox"; cb.checked = g.on; cb.setAttribute("aria-label", t(g.title));
+    cb.addEventListener("click", (e) => e.stopPropagation());
+    cb.addEventListener("change", () => { chosen.set(g.key, cb.checked); paint(); });
+    const txt = mkEl("span", "opt-gt"); txt.append(mkEl("strong", "", `${t(g.title)} · ${g.rows.length}${g.size ? " · " + fmtMB(g.size) : ""}`), mkEl("em", "", t(g.desc)));
+    sum.append(cb, txt); box.appendChild(sum);
+    const ul = mkEl("ul", "ao-list");
+    for (const r of g.rows) { const li = mkEl("li"); li.append(mkEl("span", "ao-dot"), mkEl("span", "", t(r.label))); if (r.extra) li.appendChild(mkEl("em", "", r.extra)); if (r.admin) li.appendChild(mkEl("em", "", "UAC")); ul.appendChild(li); }
+    box.appendChild(ul);
+    wrap.appendChild(box);
+  }
+  go.addEventListener("click", () => {
+    try { localStorage.setItem(OPT_AUTO, auc.checked ? "1" : "0"); } catch { /* ignore */ }
+    optRun(picked(), rpc.checked);
+  });
+  const row = mkEl("div", "btn-row"); row.append(go, cancel);
+  foot.append(info, rp, au, row);
+  body.replaceChildren(mkEl("p", "note", t("Here is what Boostora will do. Open a group to see every change. Everything except cleaning can be undone.")), wrap, foot);
+  paint();
+}
+
+async function optRun(groups, restorePoint) {
+  const body = document.getElementById("opt-body");
+  const ids = groups.flatMap((g) => g.rows.map((r) => r.id));
+  if (!ids.length) { optModal(false); return; }
+  optBusy = true;
+  body.replaceChildren(mkEl("p", "note", t("Applying… Windows may ask for administrator permission.")));
+  let res = [];
+  try { res = await runTw({ action: "apply", ids: restorePoint ? ["restore_point", ...ids] : ids, confirmed: true }); }
+  catch (e) { res = [{ id: "-", ok: false, message: String(e) }]; }
+  optBusy = false;
+  const mine = res.filter((r) => r.id !== "restore_point");
+  const okIds = mine.filter((r) => r.ok).map((r) => r.id);
+  const bad = mine.filter((r) => !r.ok);
+  const undoable = okIds.filter((id) => !id.startsWith("clean:"));
+  try { localStorage.setItem(OPT_LAST, JSON.stringify({ ids: undoable, at: Date.now() })); } catch { /* ignore */ }
+  const reboot = twItems.filter((i) => okIds.includes(i.id) && i.reboot).length;
+  const frag = document.createDocumentFragment();
+  frag.appendChild(mkEl("h3", "", bad.length ? t("{0} of {1} changes applied", okIds.length, mine.length) : t("Done: {0} changes applied", okIds.length)));
+  if (restorePoint) { const rp = res.find((r) => r.id === "restore_point"); if (rp) frag.appendChild(mkEl("p", "note", t(rp.message))); }
+  if (reboot) frag.appendChild(mkEl("p", "note", t("{0} need a restart.", reboot)));
+  if (bad.length) { const ul = mkEl("ul", "ao-list"); for (const b of bad.slice(0, 8)) ul.appendChild(mkEl("li", "", `${b.id}: ${t(b.message)}`)); frag.appendChild(ul); }
+  if (localStorage.getItem(OPT_AUTO) === "1") {
+    const off = mkEl("button", "btn sm ghost", t("Turn off automatic mode")); off.type = "button";
+    off.addEventListener("click", () => { try { localStorage.setItem(OPT_AUTO, "0"); } catch { /* ignore */ } off.remove(); showToast(t("Saved.")); });
+    frag.appendChild(off);
+  }
+  const row = mkEl("div", "btn-row"); row.style.marginTop = "14px";
+  if (undoable.length) {
+    const u = mkEl("button", "btn danger", t("Undo everything ({0})", undoable.length)); u.type = "button";
+    u.addEventListener("click", async () => {
+      u.disabled = true;
+      const r = await twRunQuiet("revert", undoable);
+      showToast(r ? t("Undone.") : t("Some changes could not be undone."));
+      await refreshTweaks(); renderApps();
+      optModal(false);
+    });
+    row.appendChild(u);
+  }
+  const c = mkEl("button", "btn", t("Close")); c.type = "button"; c.addEventListener("click", () => optModal(false));
+  row.appendChild(c); frag.appendChild(row);
+  body.replaceChildren(frag);
+  await refreshTweaks();
+  renderApps();
+}
+
 function initTweakTools() {
   document.getElementById("tm-run")?.addEventListener("click", (e) => runTimerTest(e.currentTarget));
   document.getElementById("dns-run")?.addEventListener("click", (e) => runDnsTest(e.currentTarget));
   document.getElementById("cl-scan")?.addEventListener("click", (e) => runCleanScan(e.currentTarget));
+  document.getElementById("net-run")?.addEventListener("click", (e) => runNetProbe(e.currentTarget));
+  document.getElementById("btn-optimize-all")?.addEventListener("click", openOptimize);
+  document.getElementById("tw-optimize-all")?.addEventListener("click", openOptimize);
+  document.querySelectorAll("[data-opt-close]").forEach((el) => el.addEventListener("click", () => optModal(false)));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") optModal(false); });
+  document.getElementById("lat-all")?.addEventListener("click", () => {
+    const ids = [...new Set([...pickedIds("lat-picker"), ...pickedIds("net-picker")])];
+    twBatch(t("Latency & network"), ids);
+  });
+  document.querySelector('.sb-item[data-tab="latency"]')?.addEventListener("click", () => { refreshTweaks(); });
   document.getElementById("db-scan")?.addEventListener("click", (e) => runBloatScan(e.currentTarget));
   document.querySelector('.sb-item[data-tab="tweaks"]')?.addEventListener("click", () => { renderBios(); });
-  document.querySelector('.sb-item[data-tab="cleanup"]')?.addEventListener("click", () => { renderAutoClean(); refreshTweaks(); });
-  document.querySelector('.sb-item[data-tab="apps"]')?.addEventListener("click", () => { renderTuner(); refreshStartup(); });
+  document.querySelector('.sb-item[data-tab="cleanup"]')?.addEventListener("click", () => { renderAutoClean(); refreshTweaks(); const b = document.getElementById("cl-scan"); if (b && Date.now() - clLastScan > 60000) runCleanScan(b); });
+  document.querySelector('.sb-item[data-tab="apps"]')?.addEventListener("click", () => { renderApps(); refreshStartup(); });
 }
 
 // ───────────── Presets de perfil ─────────────
@@ -2021,19 +2481,16 @@ async function renderBottleneck() {
 function initTweaks() {
   document.querySelector('.sb-item[data-tab="tweaks"]')?.addEventListener("click", () => { renderNvidia(); renderPowerPlan(); });
   document.querySelector('.sb-item[data-tab="apps"]')?.addEventListener("click", () => { renderObs(); refreshTweaks(); });
-  document.getElementById("db-apply-rec")?.addEventListener("click", (e) => {
-    const ids = twItems.filter((i) => i.category === "Debloat" && i.recommended && i.state !== "on" && !i.skip_reason).map((i) => i.id);
-    if (ids.length) twRun("apply", ids, e.currentTarget); else showToast(t("On"));
+  document.getElementById("db-apply-rec")?.addEventListener("click", () => {
+    twBatch(t("Debloat"), twItems.filter((i) => i.category === "Debloat" && i.recommended).map((i) => i.id));
   });
   document.querySelector('.sb-item[data-tab="tweaks"]')?.addEventListener("click", refreshTweaks);
-  document.getElementById("tw-apply-rec")?.addEventListener("click", (e) => {
-    const ids = twItems.filter((i) => i.recommended && !i.skip_reason && i.state !== "on" && i.state !== "unsupported" && i.state !== "action" && i.category !== "Debloat").map((i) => i.id);
-    if (ids.length) twRun("apply", ids, e.currentTarget);
-    else showToast(t("On"));
+  document.getElementById("tw-apply-rec")?.addEventListener("click", () => {
+    twBatch(t("Recommended"), twItems.filter((i) => i.recommended && i.category !== "Debloat").map((i) => i.id));
   });
   document.getElementById("tw-restore-all")?.addEventListener("click", (e) => {
     const ids = twItems.filter((i) => i.has_backup).map((i) => i.id);
-    if (ids.length) twRun("revert", ids, e.currentTarget);
+    if (ids.length) twUndoIds(t("Restore everything"), ids); else showToast(t("Nothing to undo."));
   });
 }
 

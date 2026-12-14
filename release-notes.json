@@ -1,4 +1,14 @@
 {
+  "0.3.4": {
+    "en": [
+      "One-click \"Optimize everything\" (Dashboard and Tweaks): scans, shows a plan by group, applies it with a single UAC prompt and can undo it all. Optional automatic mode skips the review.",
+      "Apply all, presets and Restore everything now ask once and use a single UAC prompt (before, a second administrator dialog appeared after your confirmation). Each section has a progress header, Apply all and Undo section, and a side rail with how many tweaks are on.",
+      "Cleanup: 14 categories with descriptions and a safe or optional mark, Steam shader caches, system crash dumps, update and driver leftovers; scans when you open it, cleans the safe ones in one click and shows what was freed.",
+      "Latency & network page: pick-and-apply lists for latency and network tweaks, a new connection test (ping, jitter, loss) that compares with the last one, plus the timer and DNS tests.",
+      "Apps: one card per installed app with GPU choice, overlay, hardware acceleration and priority tweaks, Optimize this app, Optimize all apps and Undo.",
+      "Note: Undo section reverts everything Boostora applied in that section, not only the last batch."
+    ]
+  },
   "0.3.3": {
     "en": [
       "Fix: turning off VBS and turning off Memory Integrity (HVCI) wrote the same Windows setting, so undoing both together could leave Memory Integrity off. They no longer overlap, and a new test checks that no two tweaks write the same registry value.",

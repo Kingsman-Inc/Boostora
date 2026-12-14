@@ -176,6 +176,10 @@
                       <svg width="17" height="17" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" /></svg>
                       Turbo Boost Now
                     </button>
+                    <button class="btn lg" id="btn-optimize-all" title="Cleans junk, applies the recommended tweaks and tunes your apps in one go. Everything can be undone.">
+                      <svg width="17" height="17" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6" /></svg>
+                      Optimize everything
+                    </button>
                     <button class="btn lg" id="btn-restore-defaults">Restore Defaults</button>
                     <button class="btn lg" id="btn-save-auto" hidden>Save as profile</button>
                   </div>
@@ -468,7 +472,8 @@
             <div class="head">
               <div><span class="kicker">WINDOWS FOR GAMING</span><h1>Tweaks</h1></div>
               <div class="btn-row">
-                <button class="btn primary" id="tw-apply-rec">Apply recommended</button>
+                <button class="btn primary" id="tw-optimize-all">Optimize everything</button>
+                <button class="btn" id="tw-apply-rec">Apply recommended</button>
                 <button class="btn danger" id="tw-restore-all">Restore all</button>
               </div>
             </div>
@@ -506,6 +511,19 @@
           <section class="page" id="page-latency">
             <div class="head">
               <div><span class="kicker">LATENCY</span><h1>Latency &amp; network</h1></div>
+              <div class="btn-row"><button class="btn primary" id="lat-all">Optimize latency &amp; network</button></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Connection test</h2><p class="note">Opens a few connections to public servers and measures how long they take, how much it varies (jitter) and whether any fail. Run it before and after to see the difference.</p></div><button class="btn sm primary" id="net-run">Test connection</button></div>
+              <div id="net-out"></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Lower input latency</h2><p class="note">Mouse, keyboard, timer and GPU scheduling settings that shorten the time between your input and the screen. Tick what you want, then apply.</p></div></div>
+              <div id="lat-picker"></div>
+            </div>
+            <div class="panel" style="margin-top:14px">
+              <div class="panel-head"><div><h2>Network tweaks</h2><p class="note">Network card, TCP and traffic settings. Tick what you want, then apply. The ones that need a restart say so.</p></div></div>
+              <div id="net-picker"></div>
             </div>
             <div class="panel" style="margin-top:14px">
               <div class="panel-head"><div><h2>Timer test</h2><p class="note">Measures how long a 1 ms sleep really takes with each Windows timer setting and picks the best one for this PC.</p></div><button class="btn sm primary" id="tm-run">Run test</button></div>
@@ -521,8 +539,9 @@
             <div class="head">
               <div><span class="kicker">CLEANUP</span><h1>Cleanup</h1></div>
             </div>
-            <div class="panel" style="margin-top:14px">
-              <div class="panel-head"><div><h2>Disk cleanup</h2><p class="note">Removes temporary files, crash dumps and caches. Files changed in the last hour are kept.</p></div><button class="btn sm primary" id="cl-scan">Scan</button></div>
+            <div class="panel" style="margin-top:14px" id="cl-panel">
+              <div class="panel-head"><div><h2>Disk cleanup</h2><p class="note">Finds what can be removed and shows how much each item frees. Nothing is deleted until you press Clean. Items that rebuild themselves are marked safe.</p></div><button class="btn sm" id="cl-scan">Scan again</button></div>
+              <div id="cl-summary"></div>
               <div id="cl-out"></div>
               <div class="tw-su" style="margin-top:8px">
                 <strong>Auto clean</strong><code id="ac-last"></code>
@@ -544,9 +563,9 @@
             <div class="head">
               <div><span class="kicker">APPS</span><h1>Apps</h1></div>
             </div>
-            <div class="panel" style="margin-top:14px">
-              <div class="panel-head"><div><h2>App Tuner</h2><p class="note">Per-app Windows settings for the apps found on this PC. On laptops with two GPUs, the high-performance GPU makes apps like OBS use the dedicated card.</p></div></div>
-              <div id="at-out"></div>
+            <div class="panel" style="margin-top:14px" id="ao-panel">
+              <div class="panel-head"><div><h2>App optimizer</h2><p class="note">Finds the apps installed on this PC and shows what can be tuned in each: GPU choice on laptops, CPU priority, overlays, hardware acceleration and background activity. Optimize one app or all of them.</p></div><button class="btn sm primary" id="ao-all">Optimize all apps</button></div>
+              <div id="ao-out"></div>
             </div>
             <div class="panel" style="margin-top:14px">
               <div class="panel-head"><div><h2>Startup programs</h2><p class="note">Turn off the ones you do not need so Windows starts faster.</p></div></div>
@@ -946,6 +965,16 @@
       <div id="bench-body"></div>
     </div>
   </div>
+    <div class="dlg" id="modal-opt" hidden role="dialog" aria-modal="true" aria-labelledby="modal-opt-title">
+      <div class="dlg-backdrop" data-opt-close></div>
+      <div class="dlg-card" style="width:min(760px,100%)">
+        <header class="dlg-head">
+          <div><span class="kicker">ONE CLICK</span><h2 id="modal-opt-title">Optimize everything</h2></div>
+          <button class="dlg-x" data-opt-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </header>
+        <div id="opt-body"></div>
+      </div>
+    </div>
   <script type="module" src="app.js"></script>
   </body>
 </html>

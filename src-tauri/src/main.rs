@@ -914,6 +914,12 @@ async fn list_tweaks_some(ids: Vec<String>) -> Result<Vec<tweaks::TweakInfo>, St
     tauri::async_runtime::spawn_blocking(move || tweaks::list_some(&resolve_base_dir(), &ids)).await.map_err(|e| e.to_string())
 }
 
+/// Tempo de ligação a servidores públicos (média, mínimo, jitter, perdas).
+#[tauri::command]
+async fn net_probe() -> Vec<latency::ProbeResult> {
+    tauri::async_runtime::spawn_blocking(latency::net_probe).await.unwrap_or_default()
+}
+
 #[tauri::command]
 async fn timer_benchmark(restore_ms: Option<f64>) -> Result<latency::TimerReport, String> {
     tauri::async_runtime::spawn_blocking(move || latency::timer_benchmark(restore_ms))
@@ -1148,6 +1154,7 @@ fn main() {
             dns_benchmark,
             dns_status,
             timer_benchmark,
+            net_probe,
             tweaks_is_admin,
             run_tweaks,
             list_startup_items,

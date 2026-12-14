@@ -108,3 +108,77 @@ mod tests {
         assert!(r.points.iter().all(|p| p.avg_ms >= 0.9));
     }
 }
+
+// ───────────────────── latência da ligação à internet ─────────────────────
+
+#[derive(Serialize, Clone, Debug)]
+pub struct ProbeResult {
+    pub name: String,
+    pub target: String,
+    pub sent: u32,
+    pub lost: u32,
+    pub min_ms: f64,
+    pub avg_ms: f64,
+    pub max_ms: f64,
+    /// Variação média entre amostras seguidas (o que se sente como "lag" irregular).
+    pub jitter_ms: f64,
+}
+
+/// Resume tempos de ligação (em ms) e perdas.
+pub fn summarize(name: &str, target: &str, samples: &[Option<f64>]) -> ProbeResult {
+    let ok: Vec<f64> = samples.iter().flatten().copied().collect();
+    let lost = (samples.len() - ok.len()) as u32;
+    if ok.is_empty() {
+        return ProbeResult { name: name.into(), target: target.into(), sent: samples.len() as u32, lost, min_ms: 0.0, avg_ms: 0.0, max_ms: 0.0, jitter_ms: 0.0 };
+    }
+    let min = ok.iter().cloned().fold(f64::MAX, f64::min);
+    let max = ok.iter().cloned().fold(0.0, f64::max);
+    let avg = ok.iter().sum::<f64>() / ok.len() as f64;
+    let jitter = if ok.len() > 1 { ok.windows(2).map(|w| (w[1] - w[0]).abs()).sum::<f64>() / (ok.len() - 1) as f64 } else { 0.0 };
+    let r = |v: f64| (v * 10.0).round() / 10.0;
+    ProbeResult { name: name.into(), target: target.into(), sent: samples.len() as u32, lost, min_ms: r(min), avg_ms: r(avg), max_ms: r(max), jitter_ms: r(jitter) }
+}
+
+/// Mede o tempo de abrir uma ligação TCP a servidores públicos. Não usa `ping` (muda com o idioma do Windows).
+pub fn net_probe() -> Vec<ProbeResult> {
+    use std::net::{SocketAddr, TcpStream};
+    let targets: [(&str, &str); 3] = [("Cloudflare", "1.1.1.1:443"), ("Google", "8.8.8.8:443"), ("Quad9", "9.9.9.9:443")];
+    targets
+        .iter()
+        .map(|(name, addr)| {
+            let sa: SocketAddr = addr.parse().expect("static address");
+            let mut samples = Vec::new();
+            for _ in 0..10 {
+                let t0 = Instant::now();
+                let r = TcpStream::connect_timeout(&sa, Duration::from_millis(1500));
+                samples.push(r.ok().map(|_| t0.elapsed().as_secs_f64() * 1000.0));
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            summarize(name, addr, &samples)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    #[test]
+    fn summarize_counts_loss_and_jitter() {
+        let r = summarize("x", "1.2.3.4:443", &[Some(10.0), Some(14.0), None, Some(12.0)]);
+        assert_eq!(r.sent, 4);
+        assert_eq!(r.lost, 1);
+        assert_eq!(r.min_ms, 10.0);
+        assert_eq!(r.max_ms, 14.0);
+        assert_eq!(r.avg_ms, 12.0);
+        assert_eq!(r.jitter_ms, 3.0); // (|14-10| + |12-14|) / 2
+    }
+
+    #[test]
+    fn summarize_all_lost_is_zeroes_not_nan() {
+        let r = summarize("x", "t", &[None, None, None]);
+        assert_eq!(r.lost, 3);
+        assert_eq!(r.avg_ms, 0.0);
+        assert!(!r.jitter_ms.is_nan());
+    }
+}

@@ -8,17 +8,41 @@ pub struct Cat {
     pub id: &'static str,
     pub label: &'static str,
     pub admin: bool,
+    /// O que é apagado e porque é seguro. Mostrado na interface.
+    pub desc: &'static str,
+    /// Incluída em "Limpar tudo o que é seguro" (as outras ficam à escolha).
+    pub safe: bool,
 }
 
-pub const CATS: [Cat; 8] = [
-    Cat { id: "user_temp", label: "Temporary files (your user)", admin: false },
-    Cat { id: "windows_temp", label: "Temporary files (Windows)", admin: true },
-    Cat { id: "crash_dumps", label: "Crash dumps and error reports", admin: false },
-    Cat { id: "shader_cache", label: "Shader caches (NVIDIA, AMD, DirectX)", admin: false },
-    Cat { id: "thumbnails", label: "Thumbnail cache", admin: false },
-    Cat { id: "windows_update", label: "Downloaded Windows Update files", admin: true },
-    Cat { id: "recycle_bin", label: "Recycle Bin", admin: false },
-    Cat { id: "launcher_cache", label: "Launcher and browser caches (closed apps only)", admin: false },
+pub const CATS: [Cat; 14] = [
+    Cat { id: "user_temp", label: "Temporary files (your user)", admin: false, safe: true,
+        desc: "Leftovers that programs put in your Temp folder. Files changed in the last hour are kept." },
+    Cat { id: "windows_temp", label: "Temporary files (Windows)", admin: true, safe: true,
+        desc: "The same for the Windows Temp folder. Files changed in the last hour are kept." },
+    Cat { id: "crash_dumps", label: "Crash dumps and error reports", admin: false, safe: true,
+        desc: "Memory dumps and reports made when a program crashed. Only useful to a developer." },
+    Cat { id: "memory_dumps", label: "System crash dumps (blue screens)", admin: true, safe: true,
+        desc: "MEMORY.DMP, minidumps and live kernel reports from system crashes. They can take several GB." },
+    Cat { id: "shader_cache", label: "Shader caches (NVIDIA, AMD, DirectX)", admin: false, safe: true,
+        desc: "Compiled shaders. Games rebuild them, so the first minute after cleaning can stutter a little." },
+    Cat { id: "thumbnails", label: "Thumbnail cache", admin: false, safe: true,
+        desc: "Small preview pictures that Explorer rebuilds when you open a folder." },
+    Cat { id: "inet_cache", label: "Internet and web view cache", admin: false, safe: true,
+        desc: "Pages and images cached by Windows apps and the old Edge engine. Rebuilt as you browse." },
+    Cat { id: "windows_update", label: "Downloaded Windows Update files", admin: true, safe: true,
+        desc: "Installers that Windows Update already used. Windows downloads again if it needs one." },
+    Cat { id: "delivery_opt", label: "Delivery Optimization cache", admin: true, safe: true,
+        desc: "Update pieces Windows keeps to share with other PCs. Safe to remove." },
+    Cat { id: "windows_logs", label: "Windows servicing logs", admin: true, safe: true,
+        desc: "Old CBS and DISM log files. They only matter if you are debugging Windows Update." },
+    Cat { id: "driver_leftovers", label: "Graphics driver installer leftovers", admin: false, safe: true,
+        desc: "Extracted NVIDIA installers (C:\\NVIDIA) and downloaded driver packages. Not the driver itself." },
+    Cat { id: "recycle_bin", label: "Recycle Bin", admin: false, safe: false,
+        desc: "Everything you deleted. You cannot get it back after this." },
+    Cat { id: "launcher_cache", label: "Launcher and browser caches (closed apps only)", admin: false, safe: true,
+        desc: "Steam shader and web caches, Epic, EA, Ubisoft, Discord, Chrome, Edge and Brave caches. Skips any app that is open. Logins and games are never touched." },
+    Cat { id: "prefetch_old", label: "Old Windows prefetch data", admin: true, safe: false,
+        desc: "Windows rebuilds it, but the next launch of each program is a little slower. Off by default." },
 ];
 
 pub fn needs_admin(id: &str) -> bool {
@@ -47,8 +71,70 @@ fn dirs_of(id: &str) -> Vec<PathBuf> {
         ],
         "thumbnails" => vec![local.join(r"Microsoft\Windows\Explorer")],
         "windows_update" => vec![win.join(r"SoftwareDistribution\Download")],
+        "memory_dumps" => vec![win.join("Minidump"), win.join("LiveKernelReports")],
+        "inet_cache" => vec![local.join(r"Microsoft\Windows\INetCache"), local.join(r"Microsoft\Windows\WebCache\Cache")],
+        "delivery_opt" => vec![win.join(r"ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache")],
+        "windows_logs" => vec![win.join(r"Logs\CBS"), win.join(r"Logs\DISM")],
+        "driver_leftovers" => vec![pd.join(r"NVIDIA Corporation\Downloader"), PathBuf::from(r"C:\NVIDIA")],
+        "prefetch_old" => vec![win.join("Prefetch")],
         _ => vec![],
     }
+}
+
+/// Ficheiros soltos (não pastas) de uma categoria.
+fn files_of(id: &str) -> Vec<PathBuf> {
+    let win = env_path("SystemRoot").unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    match id {
+        "memory_dumps" => vec![win.join("MEMORY.DMP")],
+        _ => vec![],
+    }
+}
+
+fn single_files(id: &str, delete: bool) -> u64 {
+    let mut total = 0;
+    for f in files_of(id) {
+        let Ok(meta) = std::fs::metadata(&f) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        if delete {
+            if std::fs::remove_file(&f).is_ok() {
+                total += meta.len();
+            }
+        } else {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+/// Pastas "steamapps" de todas as bibliotecas Steam (a principal e as de outros discos).
+fn steam_libraries() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let pf86 = env_path("ProgramFiles(x86)").unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+    let main = pf86.join("Steam");
+    if let Ok(text) = std::fs::read_to_string(main.join(r"steamapps\libraryfolders.vdf")) {
+        for line in text.lines() {
+            if let Some(p) = vdf_path_value(line) {
+                out.push(PathBuf::from(p).join("steamapps"));
+            }
+        }
+    }
+    let main_apps = main.join("steamapps");
+    if main_apps.is_dir() && !out.iter().any(|p| p == &main_apps) {
+        out.push(main_apps);
+    }
+    out
+}
+
+/// `"path"		"D:\\SteamLibrary"` -> `D:\SteamLibrary`.
+fn vdf_path_value(line: &str) -> Option<String> {
+    let l = line.trim();
+    if !l.starts_with("\"path\"") {
+        return None;
+    }
+    let parts: Vec<&str> = l.split('"').collect();
+    parts.get(3).map(|p| p.replace("\\\\", "\\"))
 }
 
 /// Caches of launchers and browsers: (process that must be closed, folders). Only caches that the app
@@ -59,6 +145,8 @@ fn launcher_groups() -> Vec<(&'static str, Vec<PathBuf>)> {
     let chromium = |root: PathBuf| -> Vec<PathBuf> { ["Cache", "Code Cache", "GPUCache"].iter().map(|d| root.join(d)).collect() };
     vec![
         ("steamwebhelper.exe", vec![local.join(r"Steam\htmlcache")]),
+        // Shaders compilados pelo Steam: voltam a ser criados ao abrir cada jogo.
+        ("steam.exe", steam_libraries().into_iter().map(|l| l.join("shadercache")).collect()),
         ("EpicGamesLauncher.exe", vec![local.join(r"EpicGamesLauncher\Saved\webcache"), local.join(r"EpicGamesLauncher\Saved\webcache_4147"), local.join(r"EpicGamesLauncher\Saved\Logs")]),
         ("EADesktop.exe", vec![local.join(r"Electronic Arts\EA Desktop\CEF"), local.join(r"Electronic Arts\EA Desktop\Logs")]),
         ("UbisoftConnect.exe", vec![local.join(r"Ubisoft Game Launcher\cache"), local.join(r"Ubisoft Game Launcher\logs")]),
@@ -179,15 +267,17 @@ fn empty_recycle() -> bool {
 pub struct JunkItem {
     pub id: String,
     pub label: String,
+    pub desc: String,
     pub bytes: u64,
     pub admin: bool,
+    pub safe: bool,
 }
 
 pub fn scan() -> Vec<JunkItem> {
     CATS.iter()
         .map(|c| {
-            let bytes = if c.id == "recycle_bin" { recycle_bytes() } else if c.id == "launcher_cache" { launcher_cache(false) } else { dirs_of(c.id).iter().map(|d| walk(c.id, d, false, 0)).sum() };
-            JunkItem { id: c.id.into(), label: c.label.into(), bytes, admin: c.admin }
+            let bytes = if c.id == "recycle_bin" { recycle_bytes() } else if c.id == "launcher_cache" { launcher_cache(false) } else { dirs_of(c.id).iter().map(|d| walk(c.id, d, false, 0)).sum::<u64>() + single_files(c.id, false) };
+            JunkItem { id: c.id.into(), label: c.label.into(), desc: c.desc.into(), bytes, admin: c.admin, safe: c.safe }
         })
         .collect()
 }
@@ -204,7 +294,7 @@ pub fn clean_one(id: &str) -> Result<u64, String> {
     if id == "launcher_cache" {
         return Ok(launcher_cache(true));
     }
-    Ok(dirs_of(id).iter().map(|d| walk(id, d, true, 0)).sum())
+    Ok(dirs_of(id).iter().map(|d| walk(id, d, true, 0)).sum::<u64>() + single_files(id, true))
 }
 
 pub fn fmt_mb(b: u64) -> String {
@@ -325,5 +415,28 @@ mod tests {
         for i in scan() {
             println!("{:16} {:>10} {}", i.id, fmt_mb(i.bytes), i.label);
         }
+    }
+
+    #[test]
+    fn every_category_has_a_description_and_unique_id() {
+        let mut ids = std::collections::BTreeSet::new();
+        for c in CATS.iter() {
+            assert!(ids.insert(c.id), "duplicate {}", c.id);
+            assert!(c.desc.len() > 20, "{} has no description", c.id);
+            assert!(c.label.len() > 3);
+        }
+        assert!(CATS.iter().any(|c| !c.safe), "some categories must stay opt-in");
+    }
+
+    #[test]
+    fn steam_library_paths_are_read_from_vdf_lines() {
+        assert_eq!(vdf_path_value("\t\t\"path\"\t\t\"D:\\\\SteamLibrary\""), Some("D:\\SteamLibrary".to_string()));
+        assert_eq!(vdf_path_value("\t\"label\"\t\t\"\""), None);
+    }
+
+    #[test]
+    fn scan_lists_every_category_without_deleting() {
+        let items = scan();
+        assert_eq!(items.len(), CATS.len());
     }
 }
