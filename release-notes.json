@@ -1,4 +1,10 @@
 {
+  "0.3.2": {
+    "en": [
+      "Updating Boostora no longer undoes your per-game GPU and fullscreen preferences. They stay in place when the app stops and restarts for an update.",
+      "This applies from this version on: the update that installs 0.3.2 is still run by the older app, which resets them once."
+    ]
+  },
   "0.3.1": {
     "en": [
       "Faster Tweaks page: the state of every tweak is read in parallel (about 0.7 s instead of 2.3 s), turning one switch only refreshes that row, and the page no longer freezes the window.",

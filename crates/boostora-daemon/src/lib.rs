@@ -1152,9 +1152,11 @@ pub fn handle_ipc_request(state: &Arc<Mutex<DaemonState>>, req: IpcRequest) -> I
             let mut guard = state.lock().unwrap();
             let mut count = guard.restore_all_defaults();
             count += guard.ifeo_store.clear_all();
-            count += guard.extras.clear_all();
+            // Só o que era desta sessão (notificações). As preferências de GPU e de ecrã inteiro por jogo
+            // ficam: são permanentes e a atualização não as deve desfazer.
+            count += guard.extras.end_session();
             count += guard.freezer.resume_all();
-            guard.push_log(LogLevel::Info, format!("Shutting down for an update ({count} changes reverted)."));
+            guard.push_log(LogLevel::Info, format!("Shutting down for an update ({count} changes reverted; per-game GPU preferences kept)."));
             std::thread::spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 std::process::exit(0);

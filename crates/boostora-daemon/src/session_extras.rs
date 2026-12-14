@@ -237,4 +237,32 @@ mod tests {
         assert!(!base.join("session_extras.json").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    /// Uma atualização pára o daemon e abre outro: as preferências por jogo (GPU, ecrã inteiro) têm de
+    /// sobreviver, tanto no registo como no ficheiro que o daemon novo lê.
+    #[cfg(windows)]
+    #[test]
+    fn update_shutdown_keeps_per_game_preferences() {
+        let base = std::env::temp_dir().join(format!("boostora_extras_upd_{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let fake = r"C:\BoostoraTest\UpdateKeep.exe";
+        let cfg = SessionConfig { gpu_high_performance: true, disable_fullscreen_optimizations: true, silence_notifications: false };
+        let old_daemon = SessionExtras::new(base.clone());
+        old_daemon.begin(&cfg, Some(fake));
+        assert!(reg::read(GPU_PATH, fake).is_some());
+        // o que o Shutdown de uma atualização faz agora
+        old_daemon.end_session();
+        assert_eq!(reg::read(GPU_PATH, fake), Some(Val::Str("GpuPreference=2;".into())), "GPU preference lost");
+        assert!(reg::read(LAYERS_PATH, fake).is_some(), "fullscreen flag lost");
+        // o daemon novo arranca (end_session no arranque) e continua a conhecer o que guardou
+        let new_daemon = SessionExtras::new(base.clone());
+        new_daemon.end_session();
+        assert!(reg::read(GPU_PATH, fake).is_some());
+        assert!(base.join("session_extras.json").exists());
+        // "Restaurar" pelo utilizador continua a repor tudo
+        assert!(new_daemon.clear_all() >= 2);
+        assert_eq!(reg::read(GPU_PATH, fake), None);
+        assert_eq!(reg::read(LAYERS_PATH, fake), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
