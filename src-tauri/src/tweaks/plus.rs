@@ -394,6 +394,21 @@ fn ops_classic_volume() -> Vec<Op> {
 fn ops_hvci_off() -> Vec<Op> {
     vec![op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", Val::Dword(0))]
 }
+fn ops_qos_games() -> Vec<Op> {
+    // Política QoS (como a do gpedit): marca com DSCP 46 o tráfego UDP de todas as apps.
+    let k = r"SOFTWARE\Policies\Microsoft\Windows\QoS\Boostora-UDP";
+    vec![
+        op(Hive::Hklm, k, "Version", Val::Str("1.0".into())),
+        op(Hive::Hklm, k, "Application Name", Val::Str("*".into())),
+        op(Hive::Hklm, k, "Protocol", Val::Str("UDP".into())),
+        op(Hive::Hklm, k, "Local Port", Val::Str("*".into())),
+        op(Hive::Hklm, k, "Local IP", Val::Str("*".into())),
+        op(Hive::Hklm, k, "Remote Port", Val::Str("*".into())),
+        op(Hive::Hklm, k, "Remote IP", Val::Str("*".into())),
+        op(Hive::Hklm, k, "DSCP Value", Val::Str("46".into())),
+        op(Hive::Hklm, k, "Throttle Rate", Val::Str("-1".into())),
+    ]
+}
 fn ops_smartscreen_off() -> Vec<Op> {
     vec![op(Hive::Hklm, r"SOFTWARE\Policies\Microsoft\Windows\System", "EnableSmartScreen", Val::Dword(0))]
 }
@@ -830,6 +845,7 @@ pub(super) fn defs() -> Vec<Def> {
         reg("classic_volume_mixer", "Classic volume control", "Brings back the older volume pop-up instead of the modern one.", "Comfort", true, false, false, no_rule, ops_classic_volume),
         reg("hvci_off", "Turn off Memory Integrity (HVCI)", "Turns off the hypervisor-protected code integrity. Gets back a little CPU in some games and lowers protection against kernel malware. Needs a restart.", "Risky", true, true, false, no_rule, ops_hvci_off),
         reg("smartscreen_off", "Turn off SmartScreen", "Windows stops checking downloaded programs against Microsoft's reputation list, so a dangerous download is no longer flagged. Only if you know what you run.", "Risky", true, false, false, no_rule, ops_smartscreen_off),
+        reg("qos_games_udp", "Mark game traffic (UDP) as high priority (QoS)", "Creates a Windows QoS policy that tags UDP traffic with DSCP 46. Only helps if your router honours the tag; many home routers ignore it, so the gain is often nothing. Removed when you turn it off.", "Network", true, false, false, no_rule, ops_qos_games),
         reg("prio_obs", "High priority for OBS", "Gives OBS and Streamlabs OBS high CPU priority so the encoder does not drop frames when the game uses the CPU.", "Apps", true, false, false, no_rule, ops_prio_obs),
         reg("prio_video", "High priority for video editors", "High CPU priority for Premiere Pro, After Effects, DaVinci Resolve and Media Encoder. Cuts render time.", "Apps", true, false, false, no_rule, ops_prio_video),
         reg("prio_design", "High priority for design apps", "High CPU priority for Photoshop, Illustrator, Lightroom and Figma.", "Apps", true, false, false, no_rule, ops_prio_design),
@@ -951,5 +967,32 @@ mod tests {
         let after: Vec<String> = ids.iter().map(|i| snap(i)).collect();
         let _ = std::fs::remove_dir_all(&base);
         assert_eq!(before, after);
+    }
+
+    /// Todos os ids usados pelos presets da interface existem no catálogo e nenhum é de risco.
+    #[test]
+    fn ui_presets_only_use_real_non_risky_tweaks() {
+        let js = include_str!("../../frontend/app.js");
+        let start = js.find("const TW_BASE").expect("TW_BASE");
+        let end = js.find("const TW_LAST_BATCH").expect("TW_LAST_BATCH");
+        let block = &js[start..end];
+        let cat = catalog();
+        let mut seen = 0;
+        for part in block.split('"').skip(1).step_by(2) {
+            if part.contains(' ') || part.is_empty() || !part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+                continue;
+            }
+            let Some(d) = cat.iter().find(|d| d.id == part) else { continue };
+            assert_ne!(d.category, "Risky", "{part} is risky and must not be in a preset");
+            seen += 1;
+        }
+        assert!(seen >= 25, "only {seen} preset ids matched the catalog");
+        // cada id entre aspas que parece um id de tweak tem de existir
+        for part in block.split('"').skip(1).step_by(2) {
+            let looks_like_id = part.contains('_') && !part.contains(' ') && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if looks_like_id && !["boostora.lastBatch"].contains(&part) {
+                assert!(cat.iter().any(|d| d.id == part), "preset id {part} does not exist in the catalog");
+            }
+        }
     }
 }

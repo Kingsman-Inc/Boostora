@@ -30,7 +30,7 @@ function askConfirm(message, { title = "", ok = t("OK"), danger = false } = {}) 
   return new Promise((resolve) => {
     const dlg = document.getElementById("confirm-modal");
     document.getElementById("cf-title").textContent = title || t("Are you sure?");
-    document.getElementById("cf-msg").textContent = message;
+    const cfm = document.getElementById("cf-msg"); cfm.style.whiteSpace = "pre-line"; cfm.textContent = message;
     const okB = document.getElementById("cf-ok"), noB = document.getElementById("cf-cancel");
     okB.textContent = ok; noB.textContent = t("Cancel");
     okB.classList.toggle("danger", danger); okB.classList.toggle("primary", !danger);
@@ -1325,6 +1325,7 @@ function twStateLabel(i) {
 
 async function refreshTweaks() {
   try { twItems = await invoke("list_tweaks"); } catch (e) { showToast(t("Error: {0}", e)); return; }
+  renderPresets();
   renderFilters();
   const quick = document.getElementById("tw-list-cleanup");
   if (quick) { quick.innerHTML = ""; for (const i of twItems.filter((x) => x.category === "Cleanup")) quick.appendChild(twRow(i)); }
@@ -1339,6 +1340,8 @@ async function refreshTweaks() {
     const h = document.createElement("h2");
     h.textContent = t(cat);
     g.appendChild(h);
+    const sectionBtn = twSectionBtn(cat);
+    if (sectionBtn) { h.style.display = "flex"; h.style.alignItems = "center"; h.style.gap = "12px"; h.appendChild(sectionBtn); }
     for (const i of rows) g.appendChild(twRow(i));
     box.appendChild(g);
   }
@@ -1461,6 +1464,93 @@ async function twRun(action, ids, btn) {
     else showToast(failed.length ? `${res.length - failed.length}/${res.length} · ${t(failed[0].message)}` : `${res.length}/${res.length} ✓`);
   } catch (e) { showToast(t("Error: {0}", e)); }
   refreshTweaks();
+}
+
+// ───────────── Aplicar em lote: secções, presets e desfazer o último lote ─────────────
+const TW_BASE = ["game_mode", "game_dvr", "mmcss_games", "power_cpu", "power_hw", "task_offload", "power_throttling", "keyboard_fast", "mouse_accel", "ads_off", "delivery_off", "edge_bg_off"]; // same as MODE_SETS.base (that one is defined further down)
+const TW_PRESETS = [
+  { key: "minimal", title: "Minimal", desc: "Only the safest changes: Game Mode on, Game DVR off, no mouse acceleration, no ads.",
+    ids: ["game_mode", "game_dvr", "mouse_accel", "ads_off", "delivery_off", "edge_bg_off", "keyboard_fast"] },
+  { key: "balanced", title: "Balanced", desc: "The base set: Minimal plus power, hardware scheduling and background tidy-up.",
+    ids: [...TW_BASE, "hags", "fso_global", "background_apps", "telemetry_off"] },
+  { key: "competitive", title: "Competitive", desc: "Balanced plus lower input and network latency (Nagle, network card, timer, input queue).",
+    ids: [...TW_BASE, "hags", "fso_global", "background_apps", "msi_gpu", "mpo_off", "input_queue", "global_timer", "nagle_off", "nic_ethernet_latency", "nic_wifi_perf", "nic_power_off", "foreground_boost", "sticky_keys_off", "dynamic_tick_off"] },
+  { key: "streaming", title: "Streaming", desc: "Balanced plus priority for OBS, a lighter OBS and quieter browsers and Discord.",
+    ids: [...TW_BASE, "hags", "prio_obs", "obs_lite", "browser_perf", "discord_hw_off", "steam_overlay_off"] },
+];
+const TW_LAST_BATCH = "boostora.lastBatch";
+
+// Which of these ids can really be applied on this PC. Risky ones are never part of a batch.
+function twApplicable(ids) {
+  const want = new Set(ids);
+  return twItems.filter((i) => want.has(i.id) && i.category !== "Risky" && !i.skip_reason && i.state !== "unsupported" && i.state !== "action" && i.state !== "on");
+}
+
+async function twBatch(name, ids) {
+  const todo = twApplicable(ids);
+  if (!todo.length) { showToast(t("Nothing to apply: everything here is already on or not available on your PC.")); return; }
+  const admin = todo.filter((i) => i.admin).length, reboot = todo.filter((i) => i.reboot).length;
+  const list = todo.map((i) => "• " + t(i.title)).join("\n");
+  const msg = `${t("{0} tweaks will be applied:", todo.length)}\n${list}\n\n` +
+    (admin ? t("{0} need administrator permission (one UAC prompt).", admin) + "\n" : "") +
+    (reboot ? t("{0} need a restart.", reboot) + "\n" : "") +
+    t("You can undo the whole batch afterwards with one click.");
+  if (!(await askConfirm(msg, { title: name, ok: t("Apply {0}", todo.length) }))) return;
+  let res;
+  try { res = await runTw({ action: "apply", ids: todo.map((i) => i.id) }); } catch (e) { showToast(t("Error: {0}", e)); return; }
+  const okIds = res.filter((r) => r.ok).map((r) => r.id);
+  const failed = res.filter((r) => !r.ok);
+  if (okIds.length) { try { localStorage.setItem(TW_LAST_BATCH, JSON.stringify({ name, ids: okIds, at: Date.now() })); } catch { /* storage unavailable */ } }
+  showToast(failed.length ? `${okIds.length}/${res.length} · ${t(failed[0].message)}` : `${res.length}/${res.length} ✓`);
+  refreshTweaks();
+}
+
+function twLastBatch() {
+  try { const b = JSON.parse(localStorage.getItem(TW_LAST_BATCH) || "null"); return b && Array.isArray(b.ids) ? b : null; } catch { return null; }
+}
+
+async function twUndoBatch() {
+  const b = twLastBatch(); if (!b) return;
+  const ids = b.ids.filter((id) => twItems.some((i) => i.id === id && i.has_backup));
+  try { localStorage.removeItem(TW_LAST_BATCH); } catch { /* ignore */ }
+  if (!ids.length) { showToast(t("Nothing to undo.")); refreshTweaks(); return; }
+  await twRun("revert", ids);
+}
+
+function twSectionBtn(cat) {
+  if (cat === "Risky") return null;
+  const ids = twItems.filter((i) => i.category === cat).map((i) => i.id);
+  const n = twApplicable(ids).length;
+  if (!n) return null;
+  const b = mkEl("button", "btn sm", t("Apply all ({0})", n));
+  b.type = "button"; b.style.marginLeft = "auto";
+  b.addEventListener("click", () => twBatch(t(cat), ids));
+  return b;
+}
+
+function renderPresets() {
+  const page = document.getElementById("tw-filters");
+  if (!page) return;
+  let bar = document.getElementById("tw-presets");
+  if (!bar) {
+    bar = document.createElement("div"); bar.id = "tw-presets"; bar.className = "panel"; bar.style.marginTop = "12px";
+    page.parentNode.insertBefore(bar, page);
+  }
+  bar.innerHTML = "";
+  const head = mkEl("div"); head.append(mkEl("h2", "", t("Presets")), mkEl("p", "note", t("Pick a ready-made set, see the list, then apply it. Risky tweaks are never included.")));
+  const row = mkEl("div", "btn-row"); row.style.flexWrap = "wrap"; row.style.marginTop = "8px";
+  for (const p of TW_PRESETS) {
+    const b = mkEl("button", "btn sm", `${t(p.title)} (${twApplicable(p.ids).length})`);
+    b.type = "button"; b.title = t(p.desc);
+    b.addEventListener("click", () => twBatch(t(p.title), p.ids));
+    row.appendChild(b);
+  }
+  const last = twLastBatch();
+  if (last && last.ids.some((id) => twItems.some((i) => i.id === id && i.has_backup))) {
+    const u = mkEl("button", "btn sm danger", t("Undo last batch ({0})", last.name));
+    u.type = "button"; u.addEventListener("click", twUndoBatch); row.appendChild(u);
+  }
+  bar.append(head, row);
 }
 
 async function refreshStartup() {
