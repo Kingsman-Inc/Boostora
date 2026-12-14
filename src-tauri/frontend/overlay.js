@@ -49,6 +49,8 @@ function applyItems() {
     if (any) rows++;
   });
   card.classList.toggle("one-row", rows <= 1);
+  // The status row stretches to the width of the rows above it, so the hotkey stays on the right.
+  card.style.minWidth = "";
 }
 async function fpsTick() {
   try {

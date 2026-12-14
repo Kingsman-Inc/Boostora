@@ -1,4 +1,12 @@
 {
+  "0.3.5": {
+    "en": [
+      "Cleanup is honest now: it shows how many MB were really freed, and says so when files are in use instead of a green tick.",
+      "Browser and launcher caches (the biggest part) can only be cleaned with those programs closed. Cleanup and Optimize everything now name them and, after you confirm, close them and clean. Automatic mode never closes programs; it skips that cache and tells you.",
+      "The sidebar shows what is left to do: recommended tweaks still off, a progress bar on Tweaks, how much can be cleaned, the last ping, app tweaks left. New Optimize everything button at the top of the Tune group.",
+      "The in-game overlay is organized in three aligned rows: performance (FPS, ms, 1% low, CPU, GPU), hardware (VRAM, RAM, temperature, cores, game/background split) and Boostora status with the clean hotkey."
+    ]
+  },
   "0.3.4": {
     "en": [
       "One-click \"Optimize everything\" (Dashboard and Tweaks): scans, shows a plan by group, applies it with a single UAC prompt and can undo it all. Optional automatic mode skips the review.",

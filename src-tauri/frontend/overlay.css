@@ -3,37 +3,33 @@
    bg #111115 @ ~83%, 1.2px border #A5B4FC @ 22%, radius 10, Segoe UI. */
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; user-select: none; }
 .ov { --ac: #34d399; margin: 6px; width: max-content; min-width: 266px; min-height: 38px; box-sizing: border-box; border-radius: 10px; background: rgba(17, 17, 21, 0.83); border: 1.2px solid color-mix(in srgb, var(--ac) 38%, transparent); color: #f4f4f6; position: relative; }
-.ov-row1 { display: flex; width: max-content; align-items: center; height: 36px; padding: 0 12px; box-sizing: border-box; white-space: nowrap; }
-.ov-row2 { display: flex; align-items: center; height: 24px; padding: 0 12px; white-space: nowrap; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-.ov-row2 .ov-item { margin-right: 14px; min-width: 0; }
-.ov-sub { font-weight: 600 !important; color: rgba(200, 203, 224, 0.85) !important; margin-left: 2px; }
-.ov-fpsbox { display: flex; align-items: center; }
-.ov-big { font-size: 17.5px; font-weight: 700; color: var(--ac); min-width: 44px; line-height: 1; }
-.ov-lbl { font-size: 10.5px; color: rgba(148, 148, 166, 0.69); letter-spacing: 0.02em; }
-.ov-lbl-big { margin: 3px 0 0 2px; width: 40px; }
-.ov-sep { width: 1px; height: 20px; background: rgba(255, 255, 255, 0.19); margin: 0 10px 0 4px; flex-shrink: 0; }
-.ov-item { display: flex; align-items: baseline; gap: 4px; margin-right: 10px; min-width: 40px; }
-.ov-item b { font-size: 12px; font-weight: 700; color: #f4f4f6; font-variant-numeric: tabular-nums; }
-.ov-hint { position: absolute; left: 12px; right: 8px; top: 61px; font-size: 10.5px; color: #a5b4fc; }
+.ov-row { display: flex; align-items: center; gap: 0; height: 40px; padding: 0 12px; box-sizing: border-box; white-space: nowrap; }
+.ov-row + .ov-row { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+/* Every cell in rows 1 and 2 has the same width, so the columns line up. */
+.ov-cell { display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 88px; flex: none; }
+.ov-fpscell { width: 72px; }
+.ov-lbl { font-size: 9.5px; line-height: 1; color: rgba(148, 148, 166, 0.78); letter-spacing: 0.05em; text-transform: uppercase; }
+.ov-val { display: flex; align-items: baseline; gap: 4px; line-height: 1.1; }
+.ov-val b { font-size: 12.5px; font-weight: 700; color: #f4f4f6; font-variant-numeric: tabular-nums; }
+.ov-big { font-size: 18px; font-weight: 700; color: var(--ac); line-height: 1; font-variant-numeric: tabular-nums; }
+.ov-sub { font-weight: 600 !important; font-size: 10.5px !important; color: rgba(200, 203, 224, 0.8) !important; }
+.ov-status { height: 26px; gap: 14px; }
+.ov-hint { position: absolute; left: 12px; right: 8px; bottom: 4px; font-size: 10.5px; color: #a5b4fc; }
 .ov-hint[hidden] { display: none; }
 
 /* Move mode (like the Launcher): taller card, 2px #6366F1 border, hint line. */
 .ov.editing { padding-bottom: 20px; border: 2px solid var(--ac); cursor: move; }
-.ov.editing .ov-row1 { height: 34px; }
-.ov.editing .ov-hint { top: auto; bottom: 4px; }
 
 /* Short confirmation after the clean hotkey. */
 .ov-toast { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: #0f1a16; color: #34d399; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; }
 .ov-toast[hidden] { display: none; }
 
 /* Reminder of the clean hotkey. */
-.ov-key { display: flex; align-items: center; gap: 6px; margin-left: 4px; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.19); height: 20px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
+.ov-key { display: flex; align-items: center; gap: 6px; margin-left: auto; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.19); height: 18px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
 .ov-key kbd { font: 700 10px 'Segoe UI', system-ui, sans-serif; color: #a5b4fc; background: rgba(99, 102, 241, 0.16); border-radius: 4px; padding: 1px 5px; }
-.ov.editing .ov-key { display: flex; align-items: center; gap: 6px; margin-left: 4px; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.19); height: 20px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
+.ov.editing .ov-key { display: flex; align-items: center; gap: 6px; margin-left: auto; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, 0.19); height: 18px; font-size: 10.5px; color: rgba(148, 148, 166, 0.85); white-space: nowrap; }
 
-/* Mode + new features row */
-.ov-row2 { gap: 12px; }
-.ov-row2 .ov-item { margin-right: 0; }
+/* Status row */
 .ov-sep2 { margin: 0 !important; height: 14px; }
 .ov-mode { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
 .ov-mode b { color: var(--ac); font-weight: 700; }

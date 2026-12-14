@@ -271,13 +271,76 @@ pub struct JunkItem {
     pub bytes: u64,
     pub admin: bool,
     pub safe: bool,
+    /// Programs that are open right now and keep part of this cache from being cleaned.
+    pub blocked: Vec<Blocker>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct Blocker {
+    pub label: String,
+    pub images: Vec<String>,
+}
+
+fn friendly(image: &str) -> &'static str {
+    match image.to_ascii_lowercase().as_str() {
+        "steamwebhelper.exe" | "steam.exe" => "Steam",
+        "epicgameslauncher.exe" => "Epic Games",
+        "eadesktop.exe" => "EA app",
+        "ubisoftconnect.exe" => "Ubisoft Connect",
+        "discord.exe" => "Discord",
+        "chrome.exe" => "Google Chrome",
+        "msedge.exe" => "Microsoft Edge",
+        "brave.exe" => "Brave",
+        _ => "Other",
+    }
+}
+
+/// Open programs that hold cache the cleaner would otherwise free (grouped by app name).
+pub fn launcher_blockers() -> Vec<Blocker> {
+    let mut out: Vec<Blocker> = Vec::new();
+    for (image, dirs) in launcher_groups() {
+        if !dirs.iter().any(|d| walk("launcher_cache", d, false, 0) > 0) || !is_running(image) {
+            continue;
+        }
+        let label = friendly(image);
+        match out.iter_mut().find(|b| b.label == label) {
+            Some(b) => b.images.push(image.to_string()),
+            None => out.push(Blocker { label: label.to_string(), images: vec![image.to_string()] }),
+        }
+    }
+    out
+}
+
+/// Closes the given programs (only ones from the cache list): politely first, then by force after a few seconds.
+/// Returns the images that are still running.
+pub fn close_programs(images: &[String]) -> Vec<String> {
+    let allowed: Vec<&str> = launcher_groups().into_iter().map(|(i, _)| i).collect();
+    let todo: Vec<String> = images.iter().filter(|i| allowed.iter().any(|a| a.eq_ignore_ascii_case(i))).cloned().collect();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let kill = |img: &str, force: bool| {
+            let mut c = std::process::Command::new("taskkill");
+            c.args(["/IM", img, "/T"]);
+            if force { c.arg("/F"); }
+            let _ = c.creation_flags(0x0800_0000).output();
+        };
+        for img in &todo { kill(img, false); }
+        for _ in 0..10 {
+            if !todo.iter().any(|i| is_running(i)) { break; }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        for img in todo.iter().filter(|i| is_running(i)) { kill(img, true); }
+        std::thread::sleep(Duration::from_millis(800));
+    }
+    todo.into_iter().filter(|i| is_running(i)).collect()
 }
 
 pub fn scan() -> Vec<JunkItem> {
     CATS.iter()
         .map(|c| {
             let bytes = if c.id == "recycle_bin" { recycle_bytes() } else if c.id == "launcher_cache" { launcher_cache(false) } else { dirs_of(c.id).iter().map(|d| walk(c.id, d, false, 0)).sum::<u64>() + single_files(c.id, false) };
-            JunkItem { id: c.id.into(), label: c.label.into(), desc: c.desc.into(), bytes, admin: c.admin, safe: c.safe }
+            JunkItem { id: c.id.into(), label: c.label.into(), desc: c.desc.into(), bytes, admin: c.admin, safe: c.safe, blocked: if c.id == "launcher_cache" { launcher_blockers() } else { Vec::new() } }
         })
         .collect()
 }

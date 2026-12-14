@@ -218,3 +218,14 @@ body.modal-open .scroller { overflow: hidden; }
 .opt-foot{display:flex;flex-direction:column;gap:8px}
 .opt-check{display:flex;gap:8px;align-items:center;font-size:13px}
 #modal-opt .dlg-card{padding:20px;max-height:92vh;overflow:auto}
+
+/* ───── v0.3.4: sidebar status and call to action ───── */
+.sb-cta{display:flex;align-items:center;justify-content:center;gap:9px;height:38px;margin:2px 0 6px;border-radius:10px;border:0;cursor:pointer;font:inherit;font-weight:700;font-size:.88rem;color:var(--on-solid);background:linear-gradient(135deg,var(--solid),color-mix(in srgb,var(--accent) 70%,#fff));box-shadow:0 4px 18px -6px var(--glow);transition:transform .15s,box-shadow .15s,filter .15s}
+.sb-cta:hover{transform:translateY(-1px);filter:brightness(1.08);box-shadow:0 8px 22px -6px var(--glow)}
+.sb-cta:active{transform:translateY(0)}
+.workspace.collapsed .sb-cta{padding:0}.workspace.collapsed .sb-cta .sb-text{display:none}
+.sb-badge.ok{background:color-mix(in srgb,#34d399 20%,var(--s3));color:#34d399}
+.sb-badge.todo{background:color-mix(in srgb,var(--accent) 28%,var(--s3));color:var(--text)}
+.sb-prog{position:absolute;left:11px;right:11px;bottom:3px;height:2px;border-radius:2px;background:var(--line);overflow:hidden;pointer-events:none}
+.sb-prog::after{content:"";display:block;height:100%;width:var(--p,0%);background:var(--accent);transition:width .5s var(--ease,ease)}
+.workspace.collapsed .sb-prog{left:14px;right:14px}

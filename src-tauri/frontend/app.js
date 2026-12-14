@@ -1486,6 +1486,7 @@ function renderTweaks(flash = new Set()) {
   if (twItems.length) twFirstPaint = false;
   renderScore();
   renderPickers();
+  renderNavStatus();
 }
 
 function renderFilters() {
@@ -1881,6 +1882,19 @@ async function renderAutoClean() {
 // ───────────── Cleanup: scan, see what each item is, clean what is safe ─────────────
 let clBusy = false, clLastScan = 0;
 
+// "Freed 12.3 MB." messages from the engine, added up.
+const freedMB = (res) => res.reduce((a, r) => a + (r.ok ? parseFloat((/Freed ([\d.]+) MB/.exec(r.message || "") || [0, 0])[1]) : 0), 0);
+const blockedNames = (b) => b.map((x) => x.label).join(", ");
+
+// Asks, then closes the programs that keep a cache locked. Returns false if the user said no.
+async function closeBlockers(blockers) {
+  const msg = `${t("These programs are open and keep their cache locked:")}\n${blockers.map((b) => "• " + b.label).join("\n")}\n\n${t("They will be closed so the cache can be cleaned. Save your work first. Or untick that item to clean the rest without closing anything.")}`;
+  if (!(await askConfirm(msg, { title: t("Close programs"), ok: t("Close them and clean"), danger: true }))) return false;
+  const left = await invoke("close_programs", { images: blockers.flatMap((b) => b.images) }).catch(() => []);
+  if (left.length) showToast(t("Could not close: {0}", left.join(", ")));
+  return true;
+}
+
 async function runCleanScan(btn, prevTotal = null) {
   if (clBusy) return;
   clBusy = true;
@@ -1891,6 +1905,7 @@ async function runCleanScan(btn, prevTotal = null) {
     const items = (await invoke("scan_junk")).sort((a, b) => b.bytes - a.bytes);
     clLastScan = Date.now();
     const total = items.reduce((a, i) => a + i.bytes, 0);
+    navState.clean = items.filter((i) => i.safe).reduce((a, i) => a + i.bytes, 0); renderNavStatus();
     const safeTotal = items.filter((i) => i.safe).reduce((a, i) => a + i.bytes, 0);
     const sel = new Set(items.filter((i) => i.safe && i.bytes > 0).map((i) => i.id));
     const cmax = Math.max(...items.map((i) => i.bytes), 1);
@@ -1924,6 +1939,7 @@ async function runCleanScan(btn, prevTotal = null) {
       const tags = mkEl("div", "tw-tags");
       tags.appendChild(mkEl("span", "tw-tag" + (it.safe ? " on" : " warn"), it.safe ? t("Safe") : t("Optional: not rebuilt")));
       if (it.admin) tags.appendChild(mkEl("span", "tw-tag", t("Needs Administrator (UAC prompt)")));
+      if (it.blocked?.length) tags.appendChild(mkEl("span", "tw-tag warn", t("Open now, will be closed: {0}", blockedNames(it.blocked))));
       main.appendChild(tags);
       row.append(cb, main, mkEl("span", "pk-size", it.bytes === 0 ? t("Nothing to clean") : fmtMB(it.bytes)));
       rows.appendChild(row);
@@ -1933,11 +1949,14 @@ async function runCleanScan(btn, prevTotal = null) {
       const optional = picked.filter((i) => !i.safe);
       if (optional.length && !(await askConfirm(`${t("These are not rebuilt automatically:")}\n${optional.map((i) => "• " + t(i.label)).join("\n")}`, { title: t("Clean"), ok: t("Clean"), danger: true }))) return;
       const ids = picked.map((i) => `clean:${i.id}`);
+      const locked = picked.flatMap((i) => i.blocked || []);
+      if (locked.length && !(await closeBlockers(locked))) return;
       bSafe.disabled = bSel.disabled = true;
       try {
         const r = await runTw({ action: "apply", ids, confirmed: false });
         const bad = r.filter((x) => !x.ok);
-        showToast(bad.length ? `${r.length - bad.length}/${r.length} · ${t(bad[0].message)}` : `${r.length}/${r.length} ✓`);
+        const mb = freedMB(r);
+        showToast(bad.length ? `${t("Freed {0}", mb.toFixed(1) + " MB")} · ${t(bad[0].message)}` : mb > 0 ? t("Freed {0}", mb.toFixed(1) + " MB") : t("Nothing could be freed: the files are in use."));
       } catch (e) { showToast(t("Error: {0}", e)); }
       clBusy = false;
       runCleanScan(btn, total);
@@ -2041,6 +2060,7 @@ async function renderApps() {
     grid.appendChild(card);
   }
   out.replaceChildren(grid);
+  navState.apps = all.filter((e) => !e.on).length; renderNavStatus();
   const allBtn = document.getElementById("ao-all");
   if (allBtn) {
     const todo = all.filter((e) => !e.on).length;
@@ -2103,6 +2123,7 @@ async function runNetProbe(btn) {
     let prev = null;
     try { prev = JSON.parse(localStorage.getItem(NET_KEY) || "null"); } catch { /* ignore */ }
     try { localStorage.setItem(NET_KEY, JSON.stringify(now)); } catch { /* ignore */ }
+    renderNavStatus();
     const frag = document.createDocumentFragment();
     const best = Math.min(...res.filter((r) => r.sent - r.lost > 0).map((r) => r.avg_ms));
     const amax = Math.max(...res.map((r) => r.avg_ms || 0), 1);
@@ -2144,7 +2165,7 @@ async function optBuildPlan() {
   const groups = [];
   const safeJunk = junk.filter((j) => j.safe && j.bytes > 0);
   if (safeJunk.length) groups.push({ key: "clean", title: "Clean junk files", desc: "Only items that rebuild themselves.", on: true,
-    rows: safeJunk.map((j) => ({ id: `clean:${j.id}`, label: j.label, extra: fmtMB(j.bytes), admin: j.admin })), size: safeJunk.reduce((a, j) => a + j.bytes, 0) });
+    rows: safeJunk.map((j) => ({ id: `clean:${j.id}`, label: j.label, extra: fmtMB(j.bytes), admin: j.admin })), size: safeJunk.reduce((a, j) => a + j.bytes, 0), blockers: safeJunk.flatMap((j) => j.blocked || []) });
   const rec = tw.filter((i) => sel(i) && i.recommended && i.category !== "Debloat" && i.category !== "Cleanup");
   if (rec.length) groups.push({ key: "tweaks", title: "Recommended tweaks", desc: "The ones Boostora marks as recommended for this PC.", on: true, rows: rec.map((i) => ({ id: i.id, label: i.title, admin: i.admin, reboot: i.reboot })) });
   const used = new Set(rec.map((i) => i.id));
@@ -2175,7 +2196,7 @@ async function openOptimize() {
   try { groups = await optBuildPlan(); } catch (e) { body.replaceChildren(mkEl("p", "note", t("Error: {0}", e))); return; }
   if (!groups.length) { body.replaceChildren(mkEl("p", "note", t("Everything is already optimized. Nothing to do.")), optCloseRow()); return; }
   const auto = localStorage.getItem(OPT_AUTO) === "1";
-  if (auto) { optRun(groups.filter((g) => g.on), true); return; }
+  if (auto) { optRun(groups.filter((g) => g.on), true, false); return; }
   optReview(groups);
 }
 
@@ -2193,6 +2214,10 @@ function optReview(groups) {
   const info = mkEl("p", "note");
   const rp = mkEl("label", "opt-check"); const rpc = mkEl("input"); rpc.type = "checkbox"; rpc.checked = true;
   rp.append(rpc, mkEl("span", "", t("Create a restore point first (Windows allows one every 24 hours)")));
+  const blockers = groups.find((g) => g.key === "clean")?.blockers || [];
+  const cl = mkEl("label", "opt-check"); const clc = mkEl("input"); clc.type = "checkbox"; clc.checked = true;
+  cl.append(clc, mkEl("span", "", t("Close the open programs that lock cache ({0}) so it can be cleaned", blockedNames(blockers))));
+  cl.hidden = !blockers.length;
   const au = mkEl("label", "opt-check"); const auc = mkEl("input"); auc.type = "checkbox"; auc.checked = false;
   au.append(auc, mkEl("span", "", t("Next time, do this automatically without asking")));
   const go = mkEl("button", "btn primary", ""); go.type = "button";
@@ -2219,20 +2244,22 @@ function optReview(groups) {
   }
   go.addEventListener("click", () => {
     try { localStorage.setItem(OPT_AUTO, auc.checked ? "1" : "0"); } catch { /* ignore */ }
-    optRun(picked(), rpc.checked);
+    optRun(picked(), rpc.checked, clc.checked && !cl.hidden);
   });
   const row = mkEl("div", "btn-row"); row.append(go, cancel);
-  foot.append(info, rp, au, row);
+  foot.append(info, rp, cl, au, row);
   body.replaceChildren(mkEl("p", "note", t("Here is what Boostora will do. Open a group to see every change. Everything except cleaning can be undone.")), wrap, foot);
   paint();
 }
 
-async function optRun(groups, restorePoint) {
+async function optRun(groups, restorePoint, closeApps = false) {
   const body = document.getElementById("opt-body");
   const ids = groups.flatMap((g) => g.rows.map((r) => r.id));
   if (!ids.length) { optModal(false); return; }
   optBusy = true;
   body.replaceChildren(mkEl("p", "note", t("Applying… Windows may ask for administrator permission.")));
+  const blockers = groups.find((g) => g.key === "clean")?.blockers || [];
+  if (closeApps && blockers.length) await invoke("close_programs", { images: blockers.flatMap((b) => b.images) }).catch(() => []);
   let res = [];
   try { res = await runTw({ action: "apply", ids: restorePoint ? ["restore_point", ...ids] : ids, confirmed: true }); }
   catch (e) { res = [{ id: "-", ok: false, message: String(e) }]; }
@@ -2243,9 +2270,12 @@ async function optRun(groups, restorePoint) {
   const undoable = okIds.filter((id) => !id.startsWith("clean:"));
   try { localStorage.setItem(OPT_LAST, JSON.stringify({ ids: undoable, at: Date.now() })); } catch { /* ignore */ }
   const reboot = twItems.filter((i) => okIds.includes(i.id) && i.reboot).length;
+  const freed = freedMB(mine.filter((r) => r.id.startsWith("clean:")));
   const frag = document.createDocumentFragment();
   frag.appendChild(mkEl("h3", "", bad.length ? t("{0} of {1} changes applied", okIds.length, mine.length) : t("Done: {0} changes applied", okIds.length)));
   if (restorePoint) { const rp = res.find((r) => r.id === "restore_point"); if (rp) frag.appendChild(mkEl("p", "note", t(rp.message))); }
+  if (groups.some((g) => g.key === "clean")) frag.appendChild(mkEl("p", "note", freed > 0 ? t("Freed {0}", freed.toFixed(1) + " MB") : t("Nothing could be freed: the files are in use.")));
+  if (groups.some((g) => g.key === "clean") && blockers.length && !closeApps) frag.appendChild(mkEl("p", "note", t("Skipped because they were open: {0}", blockedNames(blockers))));
   if (reboot) frag.appendChild(mkEl("p", "note", t("{0} need a restart.", reboot)));
   if (bad.length) { const ul = mkEl("ul", "ao-list"); for (const b of bad.slice(0, 8)) ul.appendChild(mkEl("li", "", `${b.id}: ${t(b.message)}`)); frag.appendChild(ul); }
   if (localStorage.getItem(OPT_AUTO) === "1") {
@@ -2272,10 +2302,53 @@ async function optRun(groups, restorePoint) {
   renderApps();
 }
 
+// ───────────── Sidebar status: what is left to do, without opening each page ─────────────
+const navState = { clean: null, apps: null };
+
+function navBadge(id, text, cls, title) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (text == null) { el.hidden = true; return; }
+  el.hidden = false; el.textContent = text; el.className = "sb-badge" + (cls ? " " + cls : ""); el.title = title || "";
+}
+
+function renderNavStatus() {
+  if (twItems.length) {
+    const todo = twItems.filter((i) => i.recommended && twUsable(i) && i.state !== "on" && i.category !== "Debloat" && i.category !== "Cleanup").length;
+    navBadge("nav-tweaks", todo ? String(todo) : "✓", todo ? "todo" : "ok", todo ? t("{0} recommended tweaks still off", todo) : t("All recommended tweaks are on"));
+    const usable = twItems.filter((i) => twUsable(i) && i.category !== "Risky" && i.category !== "Cleanup");
+    const on = usable.filter((i) => i.state === "on").length;
+    const btn = document.querySelector('.sb-item[data-tab="tweaks"]');
+    if (btn) {
+      let p = btn.querySelector(".sb-prog");
+      if (!p) { p = mkEl("i", "sb-prog"); btn.appendChild(p); }
+      p.style.setProperty("--p", usable.length ? `${Math.round((on * 100) / usable.length)}%` : "0%");
+    }
+  }
+  if (navState.clean != null) navBadge("nav-cleanup", navState.clean >= 50 * 1048576 ? fmtMB(navState.clean) : "✓", navState.clean >= 50 * 1048576 ? "todo" : "ok", t("{0} can be cleaned", fmtMB(navState.clean)));
+  if (navState.apps != null) navBadge("nav-apps", navState.apps ? String(navState.apps) : "✓", navState.apps ? "todo" : "ok", t("{0} app tweaks can be applied", navState.apps));
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(NET_KEY) || "null"); } catch { /* ignore */ }
+  if (last?.avg != null) navBadge("nav-latency", `${Math.round(last.avg)} ms`, "", t("Last connection test: {0} ms", last.avg.toFixed(1)));
+}
+
+// Fills the badges a moment after start, without opening any page.
+async function navRefresh() {
+  try {
+    await refreshTweaks();
+    const [junk, tuner] = await Promise.all([invoke("scan_junk").catch(() => []), invoke("list_tuner_apps").catch(() => [])]);
+    navState.clean = junk.filter((i) => i.safe).reduce((a, i) => a + i.bytes, 0);
+    navState.apps = APP_BUNDLES.flatMap((b) => appEntries(b, tuner)).filter((e) => !e.on).length;
+    renderNavStatus();
+  } catch { /* badges stay hidden */ }
+}
+
 function initTweakTools() {
   document.getElementById("tm-run")?.addEventListener("click", (e) => runTimerTest(e.currentTarget));
   document.getElementById("dns-run")?.addEventListener("click", (e) => runDnsTest(e.currentTarget));
   document.getElementById("cl-scan")?.addEventListener("click", (e) => runCleanScan(e.currentTarget));
+  document.getElementById("sb-optimize")?.addEventListener("click", openOptimize);
+  setTimeout(navRefresh, 1500);
   document.getElementById("net-run")?.addEventListener("click", (e) => runNetProbe(e.currentTarget));
   document.getElementById("btn-optimize-all")?.addEventListener("click", openOptimize);
   document.getElementById("tw-optimize-all")?.addEventListener("click", openOptimize);
