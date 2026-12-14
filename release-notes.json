@@ -1,4 +1,14 @@
 {
+  "0.3.1": {
+    "en": [
+      "Faster Tweaks page: the state of every tweak is read in parallel (about 0.7 s instead of 2.3 s), turning one switch only refreshes that row, and the page no longer freezes the window.",
+      "All 109 tweaks are listed with nothing hidden, including Debloat and Cleanup. New search box and On, Off and Not for this PC filters.",
+      "Smoother interface: groups fade in, rows react to the pointer, and animations are off when Windows asks to reduce motion.",
+      "Batch apply: Apply all per section, four presets (Minimal, Balanced, Competitive, Streaming) and Undo last batch. Risky tweaks are never part of a batch.",
+      "Fix: accents in messages from Windows programs (bcdedit, PowerShell, reg, netsh) no longer turn into replacement characters on Portuguese Windows.",
+      "31 more tweaks for privacy, services and comfort, plus a UDP QoS tweak. No FPS gain is promised: measure it on your own PC."
+    ]
+  },
   "0.3.0": {
     "en": [
       "New Tweaks page: 108 reversible Windows tweaks for gaming. Each one reads the real state of your PC, saves the original value first and restores it with one click. Administrator tweaks ask for UAC once per batch.",
