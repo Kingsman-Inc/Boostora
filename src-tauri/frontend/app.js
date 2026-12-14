@@ -1323,50 +1323,119 @@ function twStateLabel(i) {
   return t("Off");
 }
 
-async function refreshTweaks() {
-  try { twItems = await invoke("list_tweaks"); } catch (e) { showToast(t("Error: {0}", e)); return; }
+// Every category the page lists. Nothing is hidden: Debloat and Cleanup rows also live in their own tabs.
+const TW_ALL_CATS = [...TW_CATS, "Debloat", "Cleanup", ...TW_EXTRA];
+let twSearch = "";
+let twLoading = null;
+let twFirstPaint = true;
+
+// Full reload. Shows what we already have at once, then replaces it with fresh data.
+function refreshTweaks() {
+  if (twLoading) return twLoading;
+  twLoading = (async () => {
+    if (twItems.length) renderTweaks(); else renderTweakSkeleton();
+    try { twItems = await invoke("list_tweaks"); } catch (e) { showToast(t("Error: {0}", e)); return; }
+    renderTweaks();
+    renderScan();
+    refreshStartup();
+  })().finally(() => { twLoading = null; });
+  return twLoading;
+}
+
+// After an apply/revert only the tweaks that were touched are read again, and only their rows are flashed.
+async function twRefreshSome(ids) {
+  try {
+    const fresh = await invoke("list_tweaks_some", { ids });
+    const byId = new Map(fresh.map((i) => [i.id, i]));
+    twItems = twItems.map((i) => byId.get(i.id) || i);
+    renderTweaks(new Set(ids));
+  } catch { await refreshTweaks(); }
+}
+
+function renderTweakSkeleton() {
+  const box = document.getElementById("tw-list");
+  if (!box || box.children.length) return;
+  const g = mkEl("div", "tw-group");
+  for (let n = 0; n < 6; n++) g.appendChild(mkEl("div", "tw-row tw-skel"));
+  box.replaceChildren(g);
+}
+
+function twMatches(i) {
+  if (twFilter === "recommended" && !(i.recommended && !i.skip_reason)) return false;
+  if (twFilter === "on" && i.state !== "on") return false;
+  if (twFilter === "off" && !(i.state === "off" || i.state === "partial")) return false;
+  if (twFilter === "skipped" && !(i.skip_reason || i.state === "unsupported")) return false;
+  if (TW_ALL_CATS.includes(twFilter) && i.category !== twFilter) return false;
+  const q = twSearch.trim().toLowerCase();
+  if (q) {
+    const hay = `${t(i.title)} ${t(i.desc)} ${i.title} ${i.id} ${t(i.category)}`.toLowerCase();
+    if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
+  }
+  return true;
+}
+
+// Builds the page from twItems, with no waiting on Windows. The new DOM replaces the old in one step, so scroll and layout do not jump.
+function renderTweaks(flash = new Set()) {
   renderPresets();
   renderFilters();
+  const mk = (i) => { const r = twRow(i); if (flash.has(i.id)) r.classList.add("tw-flash"); return r; };
   const quick = document.getElementById("tw-list-cleanup");
-  if (quick) { quick.innerHTML = ""; for (const i of twItems.filter((x) => x.category === "Cleanup")) quick.appendChild(twRow(i)); }
+  if (quick) quick.replaceChildren(...twItems.filter((x) => x.category === "Cleanup").map(mk));
+  const deep = document.getElementById("tw-list-debloat");
+  if (deep) deep.replaceChildren(...twItems.filter((x) => x.category === "Debloat").map(mk));
   const box = document.getElementById("tw-list");
-  box.innerHTML = "";
-  const visible = (i) => twFilter === "all" || (twFilter === "recommended" ? i.recommended && !i.skip_reason : i.category === twFilter);
-  for (const cat of [...TW_CATS, ...TW_EXTRA]) {
-    const rows = twItems.filter((i) => i.category === cat && visible(i));
+  const frag = document.createDocumentFragment();
+  let shown = 0;
+  for (const cat of TW_ALL_CATS) {
+    const rows = twItems.filter((i) => i.category === cat && twMatches(i));
     if (!rows.length) continue;
+    shown += rows.length;
     const g = document.createElement("div");
-    g.className = "tw-group";
+    g.className = "tw-group" + (twFirstPaint ? " tw-enter" : "");
     const h = document.createElement("h2");
-    h.textContent = t(cat);
+    h.textContent = `${t(cat)} · ${rows.length}`;
     g.appendChild(h);
     const sectionBtn = twSectionBtn(cat);
     if (sectionBtn) { h.style.display = "flex"; h.style.alignItems = "center"; h.style.gap = "12px"; h.appendChild(sectionBtn); }
-    for (const i of rows) g.appendChild(twRow(i));
-    box.appendChild(g);
+    for (const i of rows) g.appendChild(mk(i));
+    frag.appendChild(g);
   }
-  const deep = document.getElementById("tw-list-debloat");
-  if (deep) { deep.innerHTML = ""; for (const i of twItems.filter((x) => x.category === "Debloat")) deep.appendChild(twRow(i)); }
+  if (!shown && twItems.length) frag.appendChild(mkEl("p", "note", t("No tweaks match. Clear the search or pick another filter.")));
+  if (box) box.replaceChildren(frag);
+  if (twItems.length) twFirstPaint = false;
   renderScore();
-  renderScan();
-  refreshStartup();
 }
 
 function renderFilters() {
   const bar = document.getElementById("tw-filters");
   if (!bar) return;
-  bar.innerHTML = "";
-  const defs = [["all", t("All")], ["recommended", t("Recommended")], ...[...TW_CATS, ...TW_EXTRA].map((c) => [c, t(c)])];
-  for (const [key, label] of defs) {
-    const n = key === "all" ? twItems.filter((i) => !["Cleanup", "Debloat"].includes(i.category)).length
-      : key === "recommended" ? twItems.filter((i) => i.recommended && !i.skip_reason && !["Cleanup", "Debloat"].includes(i.category)).length
-      : twItems.filter((i) => i.category === key).length;
+  let search = document.getElementById("tw-search");
+  if (!search) {
+    search = document.createElement("input");
+    search.id = "tw-search"; search.type = "search"; search.className = "tw-search";
+    search.placeholder = t("Search all tweaks…"); search.setAttribute("aria-label", t("Search all tweaks…"));
+    let tm = null;
+    search.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { twSearch = search.value; renderTweaks(); }, 120); });
+    bar.parentNode.insertBefore(search, bar);
+  }
+  const has = (c) => twItems.filter((i) => i.category === c).length;
+  const defs = [
+    ["all", t("All"), twItems.length],
+    ["recommended", t("Recommended"), twItems.filter((i) => i.recommended && !i.skip_reason).length],
+    ["on", t("On"), twItems.filter((i) => i.state === "on").length],
+    ["off", t("Off"), twItems.filter((i) => i.state === "off" || i.state === "partial").length],
+    ["skipped", t("Not for this PC"), twItems.filter((i) => i.skip_reason || i.state === "unsupported").length],
+    ...TW_ALL_CATS.map((c) => [c, t(c), has(c)]),
+  ];
+  const frag = document.createDocumentFragment();
+  for (const [key, label, n] of defs) {
     const b = mkEl("button", "chip-btn", `${label} (${n})`);
     b.type = "button";
     b.setAttribute("aria-pressed", String(twFilter === key));
-    b.addEventListener("click", () => { twFilter = key; refreshTweaks(); });
-    bar.appendChild(b);
+    b.addEventListener("click", () => { twFilter = key; renderTweaks(); });
+    frag.appendChild(b);
   }
+  bar.replaceChildren(frag);
 }
 
 async function renderScan() {
@@ -1436,7 +1505,7 @@ function twRow(i) {
       const res = await twRunQuiet(want ? "apply" : "revert", [i.id]);
       row.classList.remove("busy");
       if (!res) { cb.checked = !want; cb.disabled = false; }
-      refreshTweaks();
+      twRefreshSome([i.id]);
     });
     sw.append(cb, document.createElement("i"));
     btns.appendChild(sw);
@@ -1463,7 +1532,7 @@ async function twRun(action, ids, btn) {
     if (res.length === 1) showToast(t(res[0].message));
     else showToast(failed.length ? `${res.length - failed.length}/${res.length} · ${t(failed[0].message)}` : `${res.length}/${res.length} ✓`);
   } catch (e) { showToast(t("Error: {0}", e)); }
-  refreshTweaks();
+  await twRefreshSome(ids);
 }
 
 // ───────────── Aplicar em lote: secções, presets e desfazer o último lote ─────────────
@@ -1502,7 +1571,7 @@ async function twBatch(name, ids) {
   const failed = res.filter((r) => !r.ok);
   if (okIds.length) { try { localStorage.setItem(TW_LAST_BATCH, JSON.stringify({ name, ids: okIds, at: Date.now() })); } catch { /* storage unavailable */ } }
   showToast(failed.length ? `${okIds.length}/${res.length} · ${t(failed[0].message)}` : `${res.length}/${res.length} ✓`);
-  refreshTweaks();
+  twRefreshSome(todo.map((i) => i.id));
 }
 
 function twLastBatch() {
@@ -1513,7 +1582,7 @@ async function twUndoBatch() {
   const b = twLastBatch(); if (!b) return;
   const ids = b.ids.filter((id) => twItems.some((i) => i.id === id && i.has_backup));
   try { localStorage.removeItem(TW_LAST_BATCH); } catch { /* ignore */ }
-  if (!ids.length) { showToast(t("Nothing to undo.")); refreshTweaks(); return; }
+  if (!ids.length) { showToast(t("Nothing to undo.")); twRefreshSome(b.ids); return; }
   await twRun("revert", ids);
 }
 

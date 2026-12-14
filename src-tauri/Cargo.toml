@@ -22,6 +22,7 @@ winreg = "0.52"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
 "Win32_Graphics_Dxgi",
 "Win32_Graphics_Dxgi_Common",
     "Win32_Security",

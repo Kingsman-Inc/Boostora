@@ -201,7 +201,7 @@ fn run_tool(mut cmd: Command, what: &str) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("{what} falhou: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!("{what} falhou: {}", crate::textenc::decode_console(&out.stderr).trim()))
     }
 }
 

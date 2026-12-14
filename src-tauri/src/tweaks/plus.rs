@@ -30,11 +30,11 @@ fn run_cmd(exe: &str, args: &[&str]) -> Result<String, String> {
         .creation_flags(0x0800_0000)
         .output()
         .map_err(|e| format!("{exe}: {e}"))?;
-    let so = String::from_utf8_lossy(&out.stdout).to_string();
+    let so = crate::textenc::decode_console(&out.stdout);
     if out.status.success() {
         Ok(so)
     } else {
-        let se = String::from_utf8_lossy(&out.stderr).to_string();
+        let se = crate::textenc::decode_console(&out.stderr);
         let msg = if se.trim().is_empty() { so } else { se };
         Err(format!("{exe} failed: {}", msg.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim()))
     }

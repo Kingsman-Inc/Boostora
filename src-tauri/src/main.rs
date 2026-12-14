@@ -20,6 +20,7 @@ mod obs;
 mod upscalers;
 mod wrappers;
 mod settings_io;
+mod textenc;
 
 use chrono::Utc;
 use boostora_ai::config_parser::analyze_config_content;
@@ -901,9 +902,16 @@ fn ensure_daemon_running() {
     }
 }
 
+// Async + spawn_blocking: ler o estado de todos os tweaks consulta o Windows e não pode bloquear a janela.
 #[tauri::command]
-fn list_tweaks() -> Vec<tweaks::TweakInfo> {
-    tweaks::list(&resolve_base_dir())
+async fn list_tweaks() -> Result<Vec<tweaks::TweakInfo>, String> {
+    tauri::async_runtime::spawn_blocking(|| tweaks::list(&resolve_base_dir())).await.map_err(|e| e.to_string())
+}
+
+/// Estado só dos tweaks pedidos (depois de aplicar/reverter).
+#[tauri::command]
+async fn list_tweaks_some(ids: Vec<String>) -> Result<Vec<tweaks::TweakInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || tweaks::list_some(&resolve_base_dir(), &ids)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1107,6 +1115,7 @@ fn main() {
             get_system_telemetry,
             get_hw_stats,
             list_tweaks,
+            list_tweaks_some,
             pc_scan,
             get_bottleneck,
             nvidia_status,

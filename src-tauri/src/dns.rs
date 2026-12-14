@@ -114,9 +114,9 @@ pub(crate) fn run_hidden(exe: &str, args: &[&str]) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new(exe).args(args).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Ok(crate::textenc::decode_console(&out.stdout).trim().to_string())
     } else {
-        let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let e = crate::textenc::decode_console(&out.stderr).trim().to_string();
         Err(if e.is_empty() { format!("{exe} failed") } else { e })
     }
 }
@@ -134,9 +134,9 @@ pub(crate) fn ps(script: &str) -> Result<String, String> {
         .output()
         .map_err(|e| e.to_string())?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Ok(crate::textenc::decode_console(&out.stdout).trim().to_string())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("PowerShell failed").to_string())
+        Err(crate::textenc::decode_console(&out.stderr).lines().next().unwrap_or("PowerShell failed").to_string())
     }
 }
 #[cfg(not(windows))]

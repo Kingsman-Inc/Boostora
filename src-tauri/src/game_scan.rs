@@ -27,7 +27,7 @@ const SKIP_GAME: [&str; 9] = [
 
 fn reg_query(key: &str, value: &str) -> Option<String> {
     let out = hidden(Command::new("reg.exe").args(["query", key, "/v", value])).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let text = crate::textenc::decode_console(&out.stdout);
     let line = text.lines().find(|l| l.contains(value))?;
     let idx = line.find("REG_SZ")?;
     Some(line[idx + 6..].trim().to_string())
@@ -183,7 +183,7 @@ fn scan_gog(out: &mut Vec<InstalledGame>) {
 
 fn reg_subkeys(key: &str) -> Vec<String> {
     let Ok(out) = hidden(Command::new("reg.exe").args(["query", key])).output() else { return Vec::new() };
-    String::from_utf8_lossy(&out.stdout)
+    crate::textenc::decode_console(&out.stdout)
         .lines()
         .map(|l| l.trim().to_string())
         .filter(|l| l.len() > key.len() && l.to_ascii_lowercase().starts_with(&key.to_ascii_lowercase()))

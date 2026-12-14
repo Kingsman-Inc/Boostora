@@ -820,11 +820,34 @@ fn power_state(sets: &[PSet]) -> (String, String, u32, u32) {
     (state.into(), String::new(), hits as u32, cur.len() as u32)
 }
 
-pub fn list(base: &Path) -> Vec<TweakInfo> {
-    let backup = load_backup(base);
-    catalog()
-        .into_iter()
-        .map(|d| {
+/// O estado dos tweaks por comando (bcdedit, PowerShell) demora centenas de ms. Guarda-se 15 s
+/// para a interface não esperar de cada vez que abre a página; apagado ao aplicar ou reverter.
+static CMD_STATE_CACHE: std::sync::Mutex<Vec<(&'static str, std::time::Instant, Option<String>)>> = std::sync::Mutex::new(Vec::new());
+
+fn cmd_state_cached(id: &'static str, f: fn() -> Option<String>) -> Option<String> {
+    let ttl = std::time::Duration::from_secs(15);
+    if let Ok(c) = CMD_STATE_CACHE.lock() {
+        if let Some((_, at, v)) = c.iter().find(|(k, _, _)| *k == id) {
+            if at.elapsed() < ttl {
+                return v.clone();
+            }
+        }
+    }
+    let v = f();
+    if let Ok(mut c) = CMD_STATE_CACHE.lock() {
+        c.retain(|(k, _, _)| *k != id);
+        c.push((id, std::time::Instant::now(), v.clone()));
+    }
+    v
+}
+
+fn clear_cmd_state_cache() {
+    if let Ok(mut c) = CMD_STATE_CACHE.lock() {
+        c.clear();
+    }
+}
+
+fn info_for(d: Def, backup: &Backup) -> TweakInfo {
             let (mut ok_count, mut total) = (0u32, 0u32);
             let (state, detail) = match d.kind {
                 Kind::Reg(f) => {
@@ -851,7 +874,7 @@ pub fn list(base: &Path) -> Vec<TweakInfo> {
                 }
                 Kind::Action(_) => ("action".to_string(), String::new()),
                 Kind::Cmd(spec) => {
-                    let cur = (spec.state)();
+                    let cur = cmd_state_cached(d.id, spec.state);
                     ok_count = 1;
                     total = 1;
                     if (spec.is_on)(&cur) {
@@ -881,12 +904,53 @@ pub fn list(base: &Path) -> Vec<TweakInfo> {
                 drifted,
                 has_backup,
             }
-        })
-        .collect()
+}
+
+/// Avalia o catálogo em paralelo: cada tweak consulta o Windows (registo, bcdedit, PowerShell)
+/// e em série isto demorava mais de 2 s.
+pub fn list(base: &Path) -> Vec<TweakInfo> {
+    let backup = load_backup(base);
+    eval_parallel(catalog(), &backup)
+}
+
+/// Só os tweaks pedidos (usado depois de aplicar ou reverter, para a interface não recarregar tudo).
+pub fn list_some(base: &Path, ids: &[String]) -> Vec<TweakInfo> {
+    let backup = load_backup(base);
+    let defs: Vec<Def> = catalog().into_iter().filter(|d| ids.iter().any(|i| i == d.id)).collect();
+    eval_parallel(defs, &backup)
+}
+
+fn eval_parallel(defs: Vec<Def>, backup: &Backup) -> Vec<TweakInfo> {
+    let _ = hw(); // calcula o hardware uma vez, antes de lançar as threads
+    let n = defs.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let workers = n.min(12);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let slots: Vec<std::sync::Mutex<Option<TweakInfo>>> = (0..n).map(|_| std::sync::Mutex::new(None)).collect();
+    let defs: Vec<std::sync::Mutex<Option<Def>>> = defs.into_iter().map(|d| std::sync::Mutex::new(Some(d))).collect();
+    std::thread::scope(|sc| {
+        for _ in 0..workers {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= n {
+                    break;
+                }
+                let d = defs[i].lock().unwrap().take();
+                if let Some(d) = d {
+                    let info = info_for(d, backup);
+                    *slots[i].lock().unwrap() = Some(info);
+                }
+            });
+        }
+    });
+    slots.into_iter().filter_map(|m| m.into_inner().ok().flatten()).collect()
 }
 
 /// Corre um tweak neste processo (já com as permissões que tiver).
 fn run_local(base: &Path, action: &str, id: &str) -> Result<String, String> {
+    clear_cmd_state_cache();
     if let Some(key) = id.strip_prefix("dns:") {
         return if action == "apply" { crate::dns::apply(base, key) } else { Err("invalid action".into()) };
     }
@@ -1142,9 +1206,12 @@ pub fn run(base: &Path, action: &str, ids: &[String]) -> Result<Vec<TweakResult>
         if is_elevated() {
             out.extend(run_many_local(base, action, &admin_ids));
         } else {
-            out.extend(run_elevated(base, action, &admin_ids)?);
+            let r = run_elevated(base, action, &admin_ids);
+            clear_cmd_state_cache(); // o processo elevado mudou o Windows por fora desta cache
+            out.extend(r?);
         }
     }
+    clear_cmd_state_cache();
     Ok(out)
 }
 
@@ -1364,7 +1431,7 @@ fn create_restore_point() -> Result<String, String> {
     if out.status.success() {
         Ok("Restore point created.".into())
     } else {
-        let e = String::from_utf8_lossy(&out.stderr);
+        let e = crate::textenc::decode_console(&out.stderr);
         Err(format!(
             "Windows did not create the restore point (System Protection may be off, or one was made in the last 24 h). {}",
             e.lines().next().unwrap_or("")

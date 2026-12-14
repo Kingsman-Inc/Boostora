@@ -150,3 +150,24 @@ body.modal-open .scroller { overflow: hidden; }
 .bn-check input { margin-top: 3px; accent-color: var(--accent); }
 
 .auto-box { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+
+/* ───── Tweaks: fluid and responsive ───── */
+.tw-search { width: 100%; max-width: 420px; margin: 12px 0 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); color: inherit; font: inherit; transition: border-color .15s ease, box-shadow .15s ease; }
+.tw-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.tw-row { transition: background-color .15s ease, transform .15s ease, box-shadow .15s ease, opacity .15s ease; }
+.tw-row:hover { transform: translateY(-1px); }
+.tw-row.busy { opacity: .72; }
+.tw-btns .pill-switch, .tw-btns .btn { transition: transform .12s ease, filter .12s ease; }
+.tw-btns .btn:active { transform: scale(.97); }
+.tw-group { content-visibility: auto; contain-intrinsic-size: auto 400px; }
+.tw-group.tw-enter { animation: tw-in .22s ease-out both; }
+.tw-group.tw-enter:nth-child(2) { animation-delay: .03s; }
+.tw-group.tw-enter:nth-child(3) { animation-delay: .06s; }
+.tw-group.tw-enter:nth-child(n+4) { animation-delay: .09s; }
+@keyframes tw-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.tw-row.tw-flash { animation: tw-flash .9s ease-out; }
+@keyframes tw-flash { 0% { background: color-mix(in srgb, var(--accent) 22%, var(--s1)); } 100% { background: var(--s1); } }
+.tw-skel { min-height: 58px; background: linear-gradient(100deg, var(--s1) 30%, color-mix(in srgb, var(--accent) 10%, var(--s1)) 50%, var(--s1) 70%); background-size: 220% 100%; animation: tw-shimmer 1.2s linear infinite; }
+@keyframes tw-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+#tw-presets .btn { transition: transform .12s ease, border-color .15s ease; }
+#tw-presets .btn:hover { transform: translateY(-1px); }
