@@ -1,4 +1,12 @@
 {
+  "0.3.3": {
+    "en": [
+      "Fix: turning off VBS and turning off Memory Integrity (HVCI) wrote the same Windows setting, so undoing both together could leave Memory Integrity off. They no longer overlap, and a new test checks that no two tweaks write the same registry value.",
+      "Fix: the Hypervisor tweak (and the fixed system timer) always showed as off, because Windows only lets an Administrator read the boot settings. They now show as applied when Boostora has a backup.",
+      "Removed the Transparency tweak (the existing UI effects tweak already covers it) and trimmed overlaps in the speech and unused-services tweaks.",
+      "If you used both the VBS and the HVCI tweaks on 0.3.2, check Memory Integrity in Windows Security."
+    ]
+  },
   "0.3.2": {
     "en": [
       "Updating Boostora no longer undoes your per-game GPU and fullscreen preferences. They stay in place when the app stops and restarts for an update.",

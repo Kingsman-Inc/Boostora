@@ -877,7 +877,15 @@ fn info_for(d: Def, backup: &Backup) -> TweakInfo {
                     let cur = cmd_state_cached(d.id, spec.state);
                     ok_count = 1;
                     total = 1;
-                    if (spec.is_on)(&cur) {
+                    if cur.as_deref() == Some(plus::BCD_UNREADABLE) {
+                        // Só um Administrador lê o arquivo de arranque: sem backup assumimos que está como veio.
+                        if backup.cmds.contains_key(d.id) {
+                            ("on".to_string(), "Applied by Boostora (only an Administrator can read this setting)".to_string())
+                        } else {
+                            ok_count = 0;
+                            ("off".to_string(), "Current value needs Administrator to read".to_string())
+                        }
+                    } else if (spec.is_on)(&cur) {
                         ("on".to_string(), String::new())
                     } else {
                         ok_count = 0;

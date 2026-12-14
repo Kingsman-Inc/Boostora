@@ -51,8 +51,14 @@ pub(super) fn parse_bcd(text: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Valor devolvido quando o Windows não deixa ler o arquivo de arranque (só um Administrador o lê).
+pub(super) const BCD_UNREADABLE: &str = "?unreadable";
+
 fn bcd(key: &str) -> Option<String> {
-    run_cmd("bcdedit", &["/enum", "{current}"]).ok().and_then(|t| parse_bcd(&t, key))
+    match run_cmd("bcdedit", &["/enum", "{current}"]) {
+        Ok(t) => parse_bcd(&t, key),
+        Err(_) => Some(BCD_UNREADABLE.to_string()),
+    }
 }
 
 fn is_yes(v: &str) -> bool {
@@ -63,10 +69,10 @@ fn bcd_set(key: &str, val: &str) -> Result<(), String> {
     run_cmd("bcdedit", &["/set", key, val]).map(|_| ())
 }
 fn bcd_restore(key: &str, orig: &Option<String>) -> Result<(), String> {
-    match orig {
+    match orig.as_deref().filter(|v| *v != BCD_UNREADABLE) {
         Some(v) => {
             // "yes" pode ter vindo localizado ("sim"): o bcdedit só aceita a forma inglesa.
-            let v = if is_yes(v) { "yes" } else { v.as_str() };
+            let v = if is_yes(v) { "yes" } else { v };
             bcd_set(key, v)
         }
         None => run_cmd("bcdedit", &["/deletevalue", key]).map(|_| ()),
@@ -84,7 +90,7 @@ pub(super) static HYPERVISOR: CmdSpec = CmdSpec {
     state: || bcd("hypervisorlaunchtype"),
     is_on: |s| s.as_deref() == Some("off"),
     apply: || bcd_set("hypervisorlaunchtype", "off"),
-    revert: |o| match o {
+    revert: |o| match o.as_deref().filter(|v| *v != BCD_UNREADABLE) {
         Some(v) => bcd_set("hypervisorlaunchtype", v),
         None => bcd_set("hypervisorlaunchtype", "auto"),
     },
@@ -209,10 +215,9 @@ fn ops_mitigations_off() -> Vec<Op> {
     vec![op(Hive::Hklm, p, "FeatureSettingsOverride", Val::Dword(3)), op(Hive::Hklm, p, "FeatureSettingsOverrideMask", Val::Dword(3))]
 }
 fn ops_vbs_off() -> Vec<Op> {
-    vec![
-        op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity", Val::Dword(0)),
-        op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", Val::Dword(0)),
-    ]
+    // Só o VBS. A Integridade da Memória (HVCI) depende dele e tem o seu próprio tweak (hvci_off):
+    // duas entradas a escrever a mesma chave estragavam o "reverter" em lote.
+    vec![op(Hive::Hklm, r"SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity", Val::Dword(0))]
 }
 
 // ── prioridade para apps criativas / de desenvolvimento (IFEO) ──
@@ -295,7 +300,6 @@ fn ops_location() -> Vec<Op> {
 fn ops_speech() -> Vec<Op> {
     vec![
         op(Hive::Hkcu, r"Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy", "HasAccepted", Val::Dword(0)),
-        op(Hive::Hkcu, r"Software\Microsoft\InputPersonalization", "RestrictImplicitTextCollection", Val::Dword(1)),
     ]
 }
 fn ops_cloud_clipboard() -> Vec<Op> {
@@ -329,7 +333,7 @@ fn ops_restart_apps() -> Vec<Op> {
     vec![op(Hive::Hkcu, r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon", "RestartApps", Val::Dword(0))]
 }
 fn ops_extra_services() -> Vec<Op> {
-    svc_off(&["Fax", "wisvc", "WMPNetworkSvc", "MapsBroker", "RetailDemo", "lfsvc"])
+    svc_off(&["wisvc", "lfsvc"])
 }
 fn ops_browser_telemetry() -> Vec<Op> {
     let mut out = Vec::new();
@@ -363,9 +367,6 @@ fn ops_aero_shake() -> Vec<Op> {
 }
 fn ops_snap_assist() -> Vec<Op> {
     vec![op(Hive::Hkcu, r"Control Panel\Desktop", "SnapAssist", Val::Str("0".into()))]
-}
-fn ops_transparency() -> Vec<Op> {
-    vec![op(Hive::Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", Val::Dword(0))]
 }
 fn ops_file_extensions() -> Vec<Op> {
     vec![op(Hive::Hkcu, EXPLORER_ADV, "HideFileExt", Val::Dword(0))]
@@ -820,7 +821,7 @@ pub(super) fn defs() -> Vec<Def> {
         reg("cei_off", "Turn off the Customer Experience programme", "Sets the policies for CEIP, application telemetry and program inventory. Less background data sent to Microsoft.", "Debloat", true, false, false, no_rule, ops_cei),
         reg("compat_assistant_off", "Turn off the Program Compatibility Assistant", "Stops the pop-up that appears after a program crashes or installs.", "Debloat", true, false, false, no_rule, ops_compat_assistant),
         reg("location_off", "Turn off location and sensors", "System-wide policy: apps cannot read the PC's location or sensors. Maps and weather lose automatic location.", "Debloat", true, false, false, no_rule, ops_location),
-        reg("speech_off", "Turn off online speech and typing collection", "Stops sending voice and typing samples to Microsoft to improve recognition.", "Debloat", false, false, false, no_rule, ops_speech),
+        reg("speech_off", "Turn off online speech and typing collection", "Stops sending voice samples to Microsoft to improve recognition.", "Debloat", false, false, false, no_rule, ops_speech),
         reg("cloud_clipboard_off", "Turn off the cloud clipboard", "The clipboard stops syncing across your devices and keeping a history (Win+V).", "Debloat", true, false, false, no_rule, ops_cloud_clipboard),
         reg("shared_experiences_off", "Turn off shared experiences between devices", "Stops the Connected Devices Platform that shares tasks between your PC and phone.", "Debloat", true, false, false, no_rule, ops_shared_experiences),
         reg("start_recommended_off", "Start menu without recommendations", "The Start menu stops showing recently opened files and suggested apps.", "Debloat", false, false, false, no_rule, ops_start_recommended),
@@ -828,13 +829,12 @@ pub(super) fn defs() -> Vec<Def> {
         reg("store_autoupdate_off", "Microsoft Store: no automatic app updates", "Store apps stop updating in the background while you play. Update them by hand when you want.", "Debloat", true, false, false, no_rule, ops_store_autoupdate),
         reg("driver_updates_excluded", "Windows Update does not install drivers", "Keeps Windows Update from replacing your graphics driver with an older one. Update drivers from the maker's site instead.", "System", true, false, false, no_rule, ops_driver_updates),
         reg("restart_apps_off", "Do not reopen apps after a restart", "Windows stops relaunching the apps you had open when you restart.", "Debloat", false, false, false, no_rule, ops_restart_apps),
-        reg("extra_services_off", "Turn off services you do not use", "Fax, Windows Insider, media sharing, downloaded maps, retail demo and geolocation services are set to disabled. Only the ones that exist on this PC.", "System", true, true, false, no_rule, ops_extra_services),
+        reg("extra_services_off", "Turn off services you do not use", "The Windows Insider and geolocation services are set to disabled. Only the ones that exist on this PC. The other unused services are in the tweak above.", "System", true, true, false, no_rule, ops_extra_services),
         reg("browser_telemetry_off", "Browsers: no usage statistics", "Chrome, Edge, Brave and Firefox stop sending usage statistics. Only for the browsers installed on this PC.", "Debloat", true, false, false, no_rule, ops_browser_telemetry),
         reg("shutdown_fast", "Faster shutdown", "Windows waits 2 seconds instead of 5 for services to stop at shutdown. A service that needs longer may be cut off.", "System", true, true, false, no_rule, ops_shutdown_fast),
         reg("sticky_keys_off", "No Sticky Keys pop-up in games", "Turns off the shortcut that opens the Sticky Keys window when you press Shift five times in a game.", "Input", false, false, false, no_rule, ops_sticky_keys),
         reg("aero_shake_off", "Turn off Aero Shake", "Shaking a window no longer minimises all the others.", "Comfort", false, false, false, no_rule, ops_aero_shake),
         reg("snap_assist_off", "Turn off Snap suggestions", "No list of windows to fill the rest of the screen after you snap one.", "Comfort", false, false, false, no_rule, ops_snap_assist),
-        reg("transparency_off", "Turn off transparency effects", "Windows and the taskbar stop using the blur effect. A little less GPU work on the desktop.", "Graphics", false, false, false, no_rule, ops_transparency),
         reg("file_extensions_on", "Show file extensions", "Explorer shows .exe, .zip and so on, which makes disguised files easier to spot.", "Comfort", false, false, false, no_rule, ops_file_extensions),
         reg("hidden_files_on", "Show hidden files", "Explorer shows hidden files and folders.", "Comfort", false, false, false, no_rule, ops_hidden_files),
         reg("long_paths_on", "Allow long file paths", "Lifts the 260-character path limit for apps that support it. Useful for mods and game tools.", "Comfort", true, false, false, no_rule, ops_long_paths),
@@ -941,7 +941,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let ids = [
             "tailored_off", "speech_off", "start_recommended_off", "quick_access_off", "restart_apps_off", "sticky_keys_off",
-            "aero_shake_off", "snap_assist_off", "transparency_off", "file_extensions_on", "hidden_files_on", "taskbar_left",
+            "aero_shake_off", "snap_assist_off", "file_extensions_on", "hidden_files_on", "taskbar_left",
             "clock_seconds_on", "hide_chat_icon", "explorer_this_pc",
         ];
         let snap = |id: &str| -> String {
@@ -994,5 +994,35 @@ mod tests {
                 assert!(cat.iter().any(|d| d.id == part), "preset id {part} does not exist in the catalog");
             }
         }
+    }
+
+    #[test]
+    fn unreadable_bcd_is_never_restored_as_a_value() {
+        // Se o valor original não pôde ser lido, o revert não pode tentar gravar "?unreadable".
+        assert_eq!(Some(BCD_UNREADABLE.to_string()).as_deref().filter(|v| *v != BCD_UNREADABLE), None);
+        assert!(!(DYNTICK.is_on)(&Some(BCD_UNREADABLE.to_string())));
+        assert!(!(HYPERVISOR.is_on)(&Some(BCD_UNREADABLE.to_string())));
+    }
+
+    /// Dois tweaks não podem escrever o mesmo valor do registo: o segundo guardaria como "original"
+    /// o que o primeiro já mudou, e reverter em lote deixava o valor errado.
+    #[test]
+    fn no_two_tweaks_write_the_same_registry_value() {
+        use std::collections::BTreeMap;
+        let mut owner: BTreeMap<String, &'static str> = BTreeMap::new();
+        let mut clashes = Vec::new();
+        for d in catalog() {
+            if let Kind::Reg(f) = d.kind {
+                for o in f() {
+                    let key = format!("{:?}|{}|{}", o.hive as u8, o.path.to_lowercase(), o.name.to_lowercase());
+                    if let Some(prev) = owner.insert(key.clone(), d.id) {
+                        if prev != d.id {
+                            clashes.push(format!("{prev} and {} both write {key}", d.id));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(clashes.is_empty(), "{clashes:#?}");
     }
 }
